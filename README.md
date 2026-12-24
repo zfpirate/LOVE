@@ -1,10 +1,21 @@
-# Rose "I Love You" — C++ / raylib
+# Rose I Love You
 
-La tête de la rose est composée de répétitions du texte `I Love You`.
-Les positions des mots sont calculées sur des surfaces de pétales mathématiques.
-Aucun modèle 3D de rose n'est utilisé. La tige est dessinée séparément.
+Une rose animée dessinée avec les mots « I LOVE YOU », en version native C++ et
+en version web. La fleur est construite par calcul, sans modèle 3D préfabriqué.
 
-## Prérequis
+## Essayer en ligne
+
+La version web est hébergée gratuitement sur GitHub Pages :
+[zfpirate.github.io/LOVE](https://zfpirate.github.io/LOVE/).
+
+## Télécharger pour Windows
+
+La dernière version Windows x64 est disponible dans les
+[releases GitHub](https://github.com/zfpirate/LOVE/releases/latest).
+Décompresse l'archive et lance `RoseILoveYou.exe` ; `raylib.dll` doit rester
+dans le même dossier.
+
+## Compiler la version native
 
 - Windows 10/11
 - Visual Studio 2022 avec le composant "Développement Desktop en C++"
@@ -41,7 +52,7 @@ L'exécutable sera normalement dans :
 build/Release/RoseILoveYou.exe
 ```
 
-## Commandes
+### Commandes de la version native
 
 - `SPACE` : pause/reprise de l'ouverture de la rose
 - `R` : recommencer l'animation
@@ -49,9 +60,13 @@ build/Release/RoseILoveYou.exe
 - Souris : faire tourner la vue ; molette : zoom
 - `ESC` : fermer
 
-## Note
+## Version web
 
-C'est une première version procédurale : les mots sont des textes 2D orientés et
-projetés depuis des positions 3D sur les pétales. Ils ne sont pas encore des
-lettres extrudées en véritables volumes 3D. Cette méthode permet d'obtenir une
-rose formée visuellement par les mots sans modèle de fleur préfabriqué.
+Le site autonome se trouve dans `docs/` et est publié directement par GitHub
+Pages depuis la branche `main`. Il ne nécessite ni compilation ni dépendance
+externe.
+
+## Crédits
+
+Les tracés japonais de la version native sont adaptés de KanjiVG par Ulrich
+Apel, sous licence [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).

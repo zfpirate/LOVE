@@ -1,0 +1,395 @@
+:root {
+  color-scheme: dark;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+  background: #100b12;
+  color: #f7eff3;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  --muted: #a99ba5;
+  --rose: #ee829e;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  background:
+    radial-gradient(ellipse at 75% 45%, rgb(91 35 62 / 17%), transparent 42%),
+    radial-gradient(ellipse at 15% 90%, rgb(75 29 60 / 11%), transparent 40%),
+    #100b12;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+}
+
+.page-shell {
+  display: flex;
+  width: min(1440px, 100%);
+  min-height: 100svh;
+  flex-direction: column;
+  margin-inline: auto;
+  padding: 0 clamp(24px, 6.1vw, 88px);
+}
+
+.topbar,
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.topbar {
+  height: 94px;
+  border-bottom: 1px solid rgb(255 255 255 / 8%);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  color: #e6d9e1;
+  font-size: 15px;
+  letter-spacing: 0.055em;
+}
+
+.brand strong {
+  color: #fff;
+  font-weight: 650;
+}
+
+.brand-mark {
+  color: var(--rose);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.github-link,
+.release-link,
+.footer a {
+  transition: color 160ms ease;
+}
+
+.github-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: #c1b4be;
+  font-size: 13px;
+}
+
+.github-link:hover,
+.release-link:hover,
+.footer a:hover {
+  color: #ffadc0;
+}
+
+.github-link svg {
+  width: 18px;
+  fill: currentColor;
+}
+
+.hero {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(330px, 0.82fr) minmax(420px, 1.18fr);
+  align-items: center;
+  gap: clamp(24px, 5vw, 78px);
+  padding-block: 36px 48px;
+}
+
+.intro {
+  position: relative;
+  z-index: 1;
+  max-width: 510px;
+  padding-block: 24px;
+}
+
+.eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 0 0 27px;
+  color: #d7aebc;
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.2em;
+}
+
+.eyebrow span,
+.note-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #f19ab0;
+  box-shadow: 0 0 12px rgb(241 154 176 / 75%);
+}
+
+h1 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: clamp(56px, 7.3vw, 100px);
+  font-weight: 400;
+  letter-spacing: -0.065em;
+  line-height: 0.99;
+}
+
+h1 em {
+  color: #ee91a8;
+  font-weight: 400;
+}
+
+.period {
+  color: #e46c8a;
+}
+
+.description {
+  max-width: 400px;
+  margin: 29px 0 0;
+  color: #b6aab3;
+  font-size: 15px;
+  line-height: 1.85;
+}
+
+.description strong {
+  color: #f2d9e2;
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 21px;
+  margin-top: 31px;
+}
+
+.play-button {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 17px;
+  border: 1px solid rgb(249 164 184 / 43%);
+  border-radius: 5px;
+  background: linear-gradient(135deg, rgb(182 78 111 / 27%), rgb(105 41 71 / 18%));
+  color: #ffeaf0;
+  cursor: pointer;
+  font-size: 12px;
+  transition: border-color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.play-button:hover {
+  transform: translateY(-1px);
+  border-color: #ef9eb1;
+  background: rgb(192 89 122 / 32%);
+}
+
+.play-button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #ffc0cf;
+  outline-offset: 4px;
+}
+
+.play-button svg {
+  width: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.4;
+}
+
+.release-link {
+  color: #b9aeb7;
+  font-size: 12px;
+}
+
+.release-link span {
+  margin-left: 3px;
+  color: #e4a0b2;
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 56px;
+}
+
+.caption-line {
+  width: 27px;
+  height: 1px;
+  background: #795060;
+}
+
+.caption p {
+  margin: 0;
+  color: #897a85;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 13px;
+  font-style: italic;
+}
+
+.flower-scene {
+  position: relative;
+  display: grid;
+  min-height: min(700px, 72vw);
+  place-items: center;
+  isolation: isolate;
+}
+
+.scene-glow {
+  position: absolute;
+  z-index: -1;
+  width: min(78%, 520px);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(160 54 93 / 17%), rgb(101 42 79 / 7%) 42%, transparent 70%);
+  filter: blur(15px);
+}
+
+#rose {
+  display: block;
+  width: min(100%, 610px);
+  max-height: 700px;
+  aspect-ratio: 6 / 6.8;
+}
+
+.scene-note {
+  position: absolute;
+  right: 4%;
+  bottom: 8%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #aa96a2;
+  font-size: 11px;
+  letter-spacing: 0.035em;
+}
+
+.note-dot {
+  width: 5px;
+  height: 5px;
+}
+
+.footer {
+  min-height: 68px;
+  border-top: 1px solid rgb(255 255 255 / 8%);
+  color: #827680;
+  font-size: 11px;
+}
+
+.footer-center {
+  color: #a1919c;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 12px;
+  font-style: italic;
+}
+
+.footer a span {
+  color: #e798ad;
+}
+
+@media (min-width: 1441px) {
+  .hero {
+    grid-template-columns: 0.9fr 1.1fr;
+  }
+}
+
+@media (max-width: 800px) {
+  .page-shell {
+    padding-inline: clamp(20px, 6vw, 46px);
+  }
+
+  .topbar {
+    height: 76px;
+  }
+
+  .hero {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding-block: 42px 25px;
+  }
+
+  .intro {
+    max-width: 600px;
+    padding-block: 8px 0;
+  }
+
+  h1 {
+    font-size: clamp(62px, 13vw, 90px);
+  }
+
+  .description {
+    margin-top: 21px;
+  }
+
+  .caption {
+    margin-top: 33px;
+  }
+
+  .flower-scene {
+    min-height: 0;
+    margin-top: -6px;
+  }
+
+  #rose {
+    width: min(100%, 530px);
+  }
+
+  .scene-note {
+    right: 1%;
+    bottom: 6%;
+  }
+
+  .footer {
+    min-height: 62px;
+  }
+
+  .footer-center {
+    display: none;
+  }
+}
+
+@media (max-width: 440px) {
+  .github-link span {
+    display: none;
+  }
+
+  .actions {
+    gap: 15px;
+  }
+
+  .release-link {
+    font-size: 11px;
+  }
+
+  .scene-note {
+    font-size: 10px;
+  }
+
+  .footer {
+    font-size: 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

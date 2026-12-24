@@ -1,594 +1,705 @@
 #include "raylib.h"
-#include "raymath.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <vector>
 
-constexpr int SCREEN_W = 1100;
-constexpr int SCREEN_H = 800;
-constexpr float ROSE_PI = 3.14159265358979323846f;
+// =============================================================================
+// Rose 2D : la fleur est faite uniquement de mots dessines en traits.
+//   - Rose   : "I LOVE YOU" (anglais) en rose
+//   - Tige   : "AISHITERU" en japonais (kanji + hiragana) en bleu
+//
+// AUCUNE TEXTURE : pas de police raylib (donc pas d'atlas de texture), pas
+// d'image, pas de surface remplie sous les mots. Chaque lettre / kanji est un
+// ensemble de petits segments (DrawLineV / DrawLineEx). Les petales de devant
+// "cachent" ceux de derriere en supprimant simplement les mots recouverts.
+//
+// Les traces japonais viennent de KanjiVG (c) Ulrich Apel, licence
+// CC BY-SA 3.0 - http://kanjivg.tagaini.net
+// =============================================================================
+
+constexpr int SCREEN_W = 1000;
+constexpr int SCREEN_H = 1000;
+constexpr float PI_F = 3.14159265358979323846f;
+constexpr float TAU_F = 2.0f * PI_F;
 constexpr float GOLDEN_ANGLE = 2.39996323f;
 
-constexpr int PETAL_COUNT = 54;
-constexpr float GROUND_Y = -8.0f;     // pied de la tige
-constexpr float STEM_TOP_Y = -0.6f;   // sommet de la tige (sous la fleur)
-constexpr float WORD_FONT_WORLD = 0.125f; // taille d'un mot en unités du monde
+// Repere du monde : l'origine est le centre de la tete de la rose, y vers le bas.
+constexpr float STEM_TOP_Y = 120.0f;
+constexpr float STEM_BOTTOM_Y = 560.0f;
+constexpr float HEAD_SCREEN_Y = 0.36f;   // position verticale de la tete (fraction de l'ecran)
 
-// ---------------------------------------------------------------------------
-// Utilitaires
-// ---------------------------------------------------------------------------
+constexpr int RINGS = 6;
+constexpr std::array<int, RINGS> RING_COUNT = { 10, 8, 7, 6, 5, 4 };
+constexpr std::array<float, RINGS> RING_TIP = { 272.0f, 226.0f, 184.0f, 146.0f, 110.0f, 78.0f };
+constexpr std::array<float, RINGS> RING_TEXT = { 6.9f, 6.7f, 6.4f, 6.0f, 5.6f, 5.2f };
+constexpr float PETAL_SWIRL = 0.10f;
+constexpr float PETAL_ASYM = 0.10f;
 
+// Couleurs (modifie-les ici si tu veux)
+constexpr Color NIGHT_BG = { 0, 0, 0, 255 };          // noir pur
+constexpr Color ROSE_DARK = { 150, 8, 62, 255 };     // bordures des petales
+constexpr Color ROSE_DEEP = { 214, 24, 98, 255 };
+constexpr Color ROSE_LIGHT = { 238, 84, 142, 255 };
+constexpr Color BLUE_DEEP = { 16, 52, 150, 255 };    // bordures des feuilles
+constexpr Color BLUE_LIGHT = { 40, 116, 205, 255 };
+
+// -----------------------------------------------------------------------------
+// Outils
+// -----------------------------------------------------------------------------
 static float SmoothStep(float a, float b, float x) {
-    float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+    const float d = std::max(0.00001f, b - a);
+    const float t = std::clamp((x - a) / d, 0.0f, 1.0f);
     return t * t * (3.0f - 2.0f * t);
 }
 
-static Color MixColor(Color a, Color b, float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    return {
-        static_cast<unsigned char>(a.r + (b.r - a.r) * t),
-        static_cast<unsigned char>(a.g + (b.g - a.g) * t),
-        static_cast<unsigned char>(a.b + (b.b - a.b) * t),
-        a.a
-    };
+// Multiplie l'opacite (Fade de raylib la remplace).
+static Color Alpha(Color c, float k) {
+    c.a = static_cast<unsigned char>(std::clamp(c.a * k, 0.0f, 255.0f));
+    return c;
 }
 
-static Color ShadeColor(Color c, float k) {
-    auto m = [k](unsigned char v) {
-        return static_cast<unsigned char>(std::clamp(v * k, 0.0f, 255.0f));
-    };
-    return { m(c.r), m(c.g), m(c.b), c.a };
+// -----------------------------------------------------------------------------
+// Chronologie de l'animation pas a pas (en secondes) :
+//   0-3 : la tige pousse      2-6 : les feuilles        5-7 : les sepales
+//   6-15 : les petales, couche par couche              8-17 : la rose s'ouvre
+//   apres 16 : coeur, onde de lumiere et petales qui tombent
+// -----------------------------------------------------------------------------
+static float g_time = 0.0f;   // temps de l'animation
+
+static float Progress(float start, float duration) {
+    return std::clamp((g_time - start) / duration, 0.0f, 1.0f);
 }
 
-static Vector3 Along(Vector3 origin, Vector3 dir, float k) {
-    return Vector3Add(origin, Vector3Scale(dir, k));
-}
+// -----------------------------------------------------------------------------
+// Police en traits (sans texture). Un glyphe = plusieurs polylignes dans une
+// boite ou x va de 0 a "adv" et y de 0 (haut) a 1 (bas).
+// -----------------------------------------------------------------------------
+using Stroke = std::vector<Vector2>;
 
-static Vector3 RotateY(Vector3 v, float ang) {
-    const float c = std::cos(ang), s = std::sin(ang);
-    return { v.x * c - v.z * s, v.y, v.x * s + v.z * c };
-}
-
-// ---------------------------------------------------------------------------
-// La rose : surface mathématique des pétales (spirale de phyllotaxie)
-// ---------------------------------------------------------------------------
-
-struct Petal {
-    float angle;      // direction autour de l'axe
-    float r0;         // rayon de la base
-    float y0;         // hauteur de la base
-    float len;        // longueur
-    float halfWidth;  // demi-largeur max
-    float tilt0;      // inclinaison à la base (degrés, 0 = vertical)
-    float curl;       // courbure ajoutée jusqu'à la pointe (degrés)
-    float cup;        // creux du pétale (bords qui remontent)
-    float lip;        // bord de pétale retroussé
-    float squeeze;    // pétale enroulé quand le bouton est fermé
-    float f;          // 0 = coeur, 1 = pétale extérieur
-    float open;       // ouverture de ce pétale (0..1)
-    float phase;      // phase des ondulations
+struct Glyph {
+    float adv = 1.0f;
+    std::vector<Stroke> strokes;
 };
 
-struct PetalFrame {
-    Vector3 pos;
-    Vector3 tangent;
-    Vector3 side;
-    Vector3 inward;   // face intérieure du pétale
+struct Phrase {
+    std::vector<Glyph> glyphs;
+    float width = 0.0f;   // largeur totale, en "hauteurs de texte"
 };
 
-static float PetalTilt(const Petal& p, float s) {
-    return (p.tilt0 + p.curl * std::pow(s, 1.6f)) * DEG2RAD;
-}
-
-static PetalFrame PetalCenter(const Petal& p, float u) {
-    const float ca = std::cos(p.angle), sa = std::sin(p.angle);
-    constexpr int steps = 10;
-    float radial = p.r0, height = p.y0;
-    const float h = u * p.len / steps;
-    for (int i = 0; i < steps; ++i) {
-        const float t = PetalTilt(p, (i + 0.5f) / steps * u);
-        radial += std::sin(t) * h;
-        height += std::cos(t) * h;
-    }
-    const float t = PetalTilt(p, u);
-    PetalFrame fr;
-    fr.pos = { radial * ca, height, radial * sa };
-    fr.tangent = { std::sin(t) * ca, std::cos(t), std::sin(t) * sa };
-    fr.side = { -sa, 0.0f, ca };
-    fr.inward = Vector3CrossProduct(fr.side, fr.tangent);
-    return fr;
-}
-
-// Enveloppe de largeur : arrondie au sommet, étroite à la base.
-static float PetalWidth(float u) {
-    const float x = 0.06f + 0.94f * std::clamp(u, 0.0f, 1.0f);
-    return std::sqrt(std::max(0.0f, std::sin(ROSE_PI * std::pow(x, 1.3f))));
-}
-
-static Vector3 PetalPointFrom(const Petal& p, const PetalFrame& fr, float u, float v) {
-    const float w = PetalWidth(u) * p.halfWidth * p.squeeze;
-    const float edge = v * v;
-    const float cup = p.cup * p.halfWidth * edge * (0.45f + 0.55f * u);
-    const float ruffle = 0.05f * p.lip * u * u * std::sin(4.0f * v + p.phase) * std::fabs(v);
-    const float q = std::max(0.0f, (u - 0.72f) / 0.28f);
-    const float lip = p.lip * 0.30f * p.halfWidth * q * q * (0.35f + 0.65f * std::fabs(v));
-    const float lift = cup + ruffle - lip;
-    Vector3 pos = Along(fr.pos, fr.side, v * w);
-    return Along(pos, fr.inward, lift);
-}
-
-static Vector3 PetalPoint(const Petal& p, float u, float v) {
-    return PetalPointFrom(p, PetalCenter(p, u), u, v);
-}
-
-static std::vector<Petal> BuildPetals(float bloom) {
-    std::vector<Petal> petals;
-    petals.reserve(PETAL_COUNT);
-
-    for (int k = 0; k < PETAL_COUNT; ++k) {
-        const float f = static_cast<float>(k) / (PETAL_COUNT - 1);
-
-        // Les pétales extérieurs s'ouvrent d'abord, le coeur en dernier.
-        const float delay = (1.0f - f) * 0.45f;
-        const float open = SmoothStep(delay, delay + 0.55f, bloom);
-
-        Petal p{};
-        p.f = f;
-        p.open = open;
-        p.angle = k * GOLDEN_ANGLE + 0.35f;
-        p.r0 = (0.12f + 0.50f * std::pow(f, 1.2f)) * (0.45f + 0.55f * open);
-        p.y0 = -0.20f - 0.30f * f;
-        p.len = (1.35f + 1.15f * std::pow(f, 1.5f)) * (0.62f + 0.38f * open);
-        p.halfWidth = 0.30f + 0.62f * f;
-
-        const float openTilt = 4.0f + 58.0f * std::pow(f, 1.1f);
-        const float openCurl = Lerp(-35.0f, 50.0f, f); // le coeur se referme vers l'intérieur
-        p.tilt0 = Lerp(3.0f, openTilt, open);
-        p.curl = Lerp(-6.0f, openCurl, open);
-
-        const float openCup = Lerp(0.75f, 0.22f, f);
-        p.cup = Lerp(0.85f, openCup, open);
-        p.lip = f * open;
-        p.squeeze = 1.0f - 0.30f * (1.0f - open);
-        p.phase = k * 1.7f;
-        petals.push_back(p);
-    }
-    return petals;
-}
-
-struct RenderCtx {
-    Camera3D camera;
-    Vector3 forward;
-    Font font;
-    Vector2 measure10;  // taille du texte à fontSize = 10
-    float wordWorld;    // longueur d'un mot dans le monde
-    float pixelsK;      // hauteur écran / (2 tan(fov/2))
+struct Phrases {
+    Phrase en;
+    Phrase ja;
 };
 
-// Place uniquement les mots "I Love You" sur la surface mathématique du pétale.
-static void DrawPetal2D(const Petal& p, const RenderCtx& ctx) {
-    const PetalFrame mid = PetalCenter(p, 0.55f);
-    const Vector3 toCam = Vector3Normalize(Vector3Subtract(ctx.camera.position, mid.pos));
-    const bool front = Vector3DotProduct(mid.inward, toCam) >= 0.0f;
-    const Vector3 n = front ? mid.inward : Vector3Scale(mid.inward, -1.0f);
-    const Vector3 light = Vector3Normalize({ 0.35f, 1.0f, 0.45f });
-    const float diffuse = std::max(0.0f, Vector3DotProduct(n, light));
-
-    // Les mots seuls dessinent la forme du pétale.
-    const char* phrase = "I Love You";
-    const float lineSpacing = 0.155f;
-    const float stepU = ctx.wordWorld * 1.12f / p.len;
-    const Color textBase = MixColor({ 255, 120, 185, 255 }, { 255, 196, 224, 255 }, p.f);
-
-    for (float u = 0.14f + stepU * 0.5f; u <= 0.95f; u += stepU) {
-        const PetalFrame fr = PetalCenter(p, u);
-        const float u2 = std::min(1.0f, u + 0.02f);
-        const PetalFrame fr2 = PetalCenter(p, u2);
-        const float env = PetalWidth(u) * p.halfWidth * p.squeeze;
-        const int lines = std::max(1, static_cast<int>(1.6f * env / lineSpacing) + 1);
-
-        for (int l = 0; l < lines; ++l) {
-            const float offset = (l - (lines - 1) * 0.5f) * lineSpacing;
-            const float v = env > 1e-4f ? offset / env : 0.0f;
-
-            const Vector3 pos = PetalPointFrom(p, fr, u, v);
-            const Vector3 pos2 = PetalPointFrom(p, fr2, u2, v);
-            const Vector2 s1 = GetWorldToScreen(pos, ctx.camera);
-            const Vector2 s2 = GetWorldToScreen(pos2, ctx.camera);
-
-            const float dx = s2.x - s1.x, dy = s2.y - s1.y;
-            float ang = (dx * dx + dy * dy > 0.01f) ? std::atan2(dy, dx) * RAD2DEG : 0.0f;
-            if (ang > 90.0f || ang < -90.0f) ang += 180.0f; // texte toujours lisible
-
-            const float depth = Vector3DotProduct(Vector3Subtract(pos, ctx.camera.position), ctx.forward);
-            const float fs = std::clamp(WORD_FONT_WORLD * ctx.pixelsK / std::max(depth, 0.5f), 4.5f, 26.0f);
-            const Vector2 m = { ctx.measure10.x * fs / 10.0f, ctx.measure10.y * fs / 10.0f };
-
-            Color tc = ShadeColor(textBase, (0.70f + 0.45f * diffuse) * (0.90f + 0.20f * u));
-            if (!front) tc.a = 100;
-
-            DrawTextPro(ctx.font, phrase, s1, { m.x * 0.5f, m.y * 0.5f }, ang, fs, 0.5f, tc);
+static Glyph LatinGlyph(char c) {
+    Glyph g;
+    auto S = [&g](std::initializer_list<Vector2> pts) { g.strokes.push_back(Stroke(pts)); };
+    switch (c) {
+    case 'I':
+        g.adv = 0.32f;
+        S({ { 0.16f, 0.0f }, { 0.16f, 1.0f } });
+        S({ { 0.04f, 0.0f }, { 0.28f, 0.0f } });
+        S({ { 0.04f, 1.0f }, { 0.28f, 1.0f } });
+        break;
+    case 'L':
+        g.adv = 0.72f;
+        S({ { 0.0f, 0.0f }, { 0.0f, 1.0f }, { 0.52f, 1.0f } });
+        break;
+    case 'O': {
+        g.adv = 0.84f;
+        Stroke ring;
+        for (int k = 0; k <= 14; ++k) {
+            const float a = TAU_F * static_cast<float>(k) / 14.0f;
+            ring.push_back({ 0.34f + 0.34f * std::cos(a), 0.5f + 0.5f * std::sin(a) });
         }
+        g.strokes.push_back(ring);
+        break;
     }
-}
-
-// ---------------------------------------------------------------------------
-// La tige bleue, les épines, les feuilles et les sépales (3D)
-// ---------------------------------------------------------------------------
-
-static const float kLeafNodes[4] = { 0.14f, 0.30f, 0.48f, 0.66f };
-static const float kLeafScale[4] = { 1.25f, 1.15f, 1.00f, 0.85f };
-
-static Vector3 StemPoint(float s) {
-    const float fall = std::pow(1.0f - s, 1.5f);
-    return {
-        std::sin(s * 4.4f + 0.4f) * fall,
-        GROUND_Y + (STEM_TOP_Y - GROUND_Y) * s,
-        0.6f * std::sin(s * 3.3f + 1.8f) * fall
-    };
-}
-
-static float StemRadius(float s) {
-    float r = 0.17f - 0.06f * s;
-    for (float n : kLeafNodes) {              // renflement à chaque noeud
-        const float d = (s - n) / 0.014f;
-        r += 0.035f * std::exp(-d * d);
-    }
-    return r;
-}
-
-static void Tri3(Vector3 a, Vector3 b, Vector3 c, Color col) {
-    DrawTriangle3D(a, b, c, col);
-    DrawTriangle3D(a, c, b, col); // visible des deux côtés
-}
-
-static void DrawStemTube() {
-    constexpr int rings = 72;
-    constexpr int sides = 16;
-    Vector3 points[rings + 1][sides];
-
-    for (int i = 0; i <= rings; ++i) {
-        const float s = static_cast<float>(i) / rings;
-        const float before = std::max(0.0f, s - 1.0f / rings);
-        const float after = std::min(1.0f, s + 1.0f / rings);
-        const Vector3 center = StemPoint(s);
-        const Vector3 tangent = Vector3Normalize(
-            Vector3Subtract(StemPoint(after), StemPoint(before)));
-        const Vector3 reference = { 0.0f, 0.0f, 1.0f };
-        const Vector3 side = Vector3Normalize(Vector3CrossProduct(tangent, reference));
-        const Vector3 normal = Vector3CrossProduct(tangent, side);
-        const float radius = StemRadius(s);
-
-        for (int j = 0; j < sides; ++j) {
-            const float angle = 2.0f * ROSE_PI * j / sides;
-            const Vector3 radial = Vector3Add(
-                Vector3Scale(side, std::cos(angle)),
-                Vector3Scale(normal, std::sin(angle)));
-            points[i][j] = Along(center, radial, radius);
+    case 'V':
+        g.adv = 0.86f;
+        S({ { 0.0f, 0.0f }, { 0.36f, 1.0f }, { 0.72f, 0.0f } });
+        break;
+    case 'E':
+        g.adv = 0.74f;
+        S({ { 0.54f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 1.0f }, { 0.54f, 1.0f } });
+        S({ { 0.0f, 0.5f }, { 0.42f, 0.5f } });
+        break;
+    case 'Y':
+        g.adv = 0.86f;
+        S({ { 0.0f, 0.0f }, { 0.36f, 0.52f }, { 0.72f, 0.0f } });
+        S({ { 0.36f, 0.52f }, { 0.36f, 1.0f } });
+        break;
+    case 'U': {
+        g.adv = 0.82f;
+        Stroke cup;
+        cup.push_back({ 0.0f, 0.0f });
+        for (int k = 0; k <= 8; ++k) {
+            const float a = PI_F - PI_F * static_cast<float>(k) / 8.0f;
+            cup.push_back({ 0.34f + 0.34f * std::cos(a), 0.70f + 0.30f * std::sin(a) });
         }
+        cup.push_back({ 0.68f, 0.0f });
+        g.strokes.push_back(cup);
+        break;
     }
-
-    for (int i = 0; i < rings; ++i) {
-        const float s = (i + 0.5f) / rings;
-        const Color color = MixColor({ 22, 66, 190, 255 }, { 90, 200, 255, 255 }, s);
-        for (int j = 0; j < sides; ++j) {
-            const int next = (j + 1) % sides;
-            Tri3(points[i][j], points[i][next], points[i + 1][next], color);
-            Tri3(points[i][j], points[i + 1][next], points[i + 1][j], color);
-        }
+    default:   // espace
+        g.adv = 0.42f;
+        break;
     }
+    return g;
 }
 
-// Foliole : surface ovale pointue avec nervures.
-static void DrawLeaflet(Vector3 o, Vector3 dir, float len, float halfW, float droop,
-                        float fold, Color mid, Color edge) {
-    dir = Vector3Normalize(dir);
-    const Vector3 side = Vector3Normalize(Vector3CrossProduct({ 0.0f, 1.0f, 0.0f }, dir));
-    const Vector3 nrm = Vector3CrossProduct(dir, side);
+// Traces japonais (KanjiVG, CC BY-SA 3.0) : AI (kanji), SHI, TE, RU, normalises dans [0,1].
+static const std::vector<std::vector<Vector2>> JA_AI = {
+    { {0.545f,0.080f}, {0.540f,0.091f}, {0.531f,0.100f}, {0.499f,0.119f}, {0.450f,0.140f}, {0.387f,0.162f}, {0.317f,0.182f} },
+    { {0.295f,0.214f}, {0.341f,0.248f}, {0.371f,0.287f} },
+    { {0.442f,0.205f}, {0.484f,0.236f}, {0.512f,0.271f} },
+    { {0.696f,0.169f}, {0.695f,0.179f}, {0.690f,0.188f}, {0.664f,0.217f}, {0.624f,0.252f}, {0.571f,0.289f} },
+    { {0.165f,0.351f}, {0.160f,0.395f}, {0.150f,0.445f}, {0.140f,0.480f} },
+    { {0.168f,0.364f}, {0.236f,0.356f}, {0.311f,0.347f}, {0.393f,0.338f}, {0.477f,0.328f}, {0.563f,0.318f}, {0.646f,0.310f}, {0.726f,0.303f}, {0.799f,0.299f}, {0.850f,0.304f}, {0.861f,0.320f}, {0.846f,0.343f}, {0.819f,0.366f}, {0.792f,0.384f} },
+    { {0.271f,0.430f}, {0.261f,0.475f}, {0.239f,0.527f} },
+    { {0.365f,0.414f}, {0.395f,0.452f}, {0.430f,0.482f}, {0.474f,0.504f}, {0.528f,0.519f}, {0.598f,0.526f}, {0.686f,0.525f}, {0.725f,0.510f}, {0.708f,0.483f} },
+    { {0.487f,0.392f}, {0.515f,0.425f}, {0.539f,0.421f} },
+    { {0.669f,0.373f}, {0.709f,0.401f}, {0.743f,0.442f} },
+    { {0.383f,0.555f}, {0.383f,0.570f}, {0.379f,0.584f}, {0.358f,0.622f}, {0.324f,0.667f}, {0.277f,0.713f}, {0.221f,0.755f} },
+    { {0.391f,0.623f}, {0.403f,0.623f}, {0.420f,0.622f}, {0.476f,0.615f}, {0.534f,0.603f}, {0.594f,0.589f}, {0.628f,0.595f}, {0.624f,0.628f}, {0.600f,0.660f}, {0.565f,0.699f}, {0.519f,0.742f}, {0.463f,0.785f}, {0.400f,0.827f}, {0.331f,0.865f}, {0.257f,0.895f}, {0.179f,0.915f} },
+    { {0.359f,0.672f}, {0.396f,0.684f}, {0.442f,0.705f}, {0.492f,0.733f}, {0.545f,0.765f}, {0.598f,0.797f}, {0.648f,0.828f}, {0.693f,0.854f}, {0.741f,0.877f}, {0.792f,0.890f} },
+};
+static const std::vector<std::vector<Vector2>> JA_SHI = {
+    { {0.359f,0.161f}, {0.367f,0.206f}, {0.362f,0.255f}, {0.354f,0.316f}, {0.347f,0.377f}, {0.341f,0.437f}, {0.338f,0.497f}, {0.336f,0.555f}, {0.335f,0.613f}, {0.343f,0.697f}, {0.367f,0.761f}, {0.405f,0.805f}, {0.455f,0.831f}, {0.517f,0.840f}, {0.588f,0.832f}, {0.667f,0.809f}, {0.752f,0.772f} },
+};
+static const std::vector<std::vector<Vector2>> JA_TE = {
+    { {0.188f,0.242f}, {0.219f,0.256f}, {0.263f,0.255f}, {0.333f,0.243f}, {0.397f,0.233f}, {0.454f,0.224f}, {0.508f,0.215f}, {0.560f,0.207f}, {0.612f,0.198f}, {0.666f,0.188f}, {0.722f,0.178f}, {0.787f,0.168f}, {0.810f,0.168f}, {0.790f,0.177f}, {0.726f,0.190f}, {0.665f,0.207f}, {0.608f,0.233f}, {0.556f,0.268f}, {0.509f,0.310f}, {0.471f,0.359f}, {0.441f,0.414f}, {0.423f,0.473f}, {0.416f,0.536f}, {0.423f,0.601f}, {0.444f,0.658f}, {0.476f,0.706f}, {0.518f,0.745f}, {0.567f,0.775f}, {0.621f,0.796f}, {0.679f,0.809f}, {0.739f,0.813f} },
+};
+static const std::vector<std::vector<Vector2>> JA_RU = {
+    { {0.315f,0.187f}, {0.346f,0.202f}, {0.393f,0.201f}, {0.433f,0.190f}, {0.482f,0.176f}, {0.536f,0.158f}, {0.577f,0.151f}, {0.591f,0.165f}, {0.576f,0.197f}, {0.557f,0.223f}, {0.527f,0.262f}, {0.490f,0.310f}, {0.447f,0.363f}, {0.403f,0.417f}, {0.360f,0.467f}, {0.322f,0.509f}, {0.280f,0.552f}, {0.254f,0.578f}, {0.249f,0.587f}, {0.272f,0.574f}, {0.329f,0.539f}, {0.387f,0.510f}, {0.451f,0.489f}, {0.516f,0.480f}, {0.580f,0.483f}, {0.636f,0.502f}, {0.682f,0.536f}, {0.712f,0.589f}, {0.723f,0.662f}, {0.707f,0.731f}, {0.664f,0.782f}, {0.604f,0.818f}, {0.536f,0.838f}, {0.467f,0.843f}, {0.407f,0.835f}, {0.364f,0.812f}, {0.348f,0.778f}, {0.361f,0.736f}, {0.393f,0.714f}, {0.438f,0.708f}, {0.488f,0.718f}, {0.535f,0.741f}, {0.572f,0.774f} },
+};
 
-    constexpr int R = 8, C = 4;
-    Vector3 g[R + 1][2 * C + 1];
 
-    for (int i = 0; i <= R; ++i) {
-        const float u = static_cast<float>(i) / R;
-        const float w = halfW
-            * std::pow(std::max(0.0f, std::sin(ROSE_PI * std::pow(u, 0.8f))), 0.85f)
-            * (1.0f + 0.05f * std::sin(u * 46.0f)); // bord légèrement dentelé
-        for (int j = 0; j <= 2 * C; ++j) {
-            const float v = -1.0f + static_cast<float>(j) / C;
-            Vector3 p = Along(o, dir, len * u);
-            p = Along(p, side, v * w);
-            p = Along(p, nrm, fold * std::fabs(v) * w);
-            p.y -= droop * len * u * u;
-            g[i][j] = p;
-        }
+static Phrases MakePhrases() {
+    Phrases p;
+    for (const char* s = "I LOVE YOU"; *s; ++s) p.en.glyphs.push_back(LatinGlyph(*s));
+
+    // Japonais : AI-SHI-TE-RU (kanji + hiragana)
+    for (const auto* strokes : { &JA_AI, &JA_SHI, &JA_TE, &JA_RU }) {
+        Glyph g;
+        g.adv = 1.0f;
+        g.strokes = *strokes;
+        p.ja.glyphs.push_back(g);
     }
-
-    for (int i = 0; i < R; ++i) {
-        const float u = (i + 0.5f) / R;
-        for (int j = 0; j < 2 * C; ++j) {
-            const float vm = std::fabs(-1.0f + (j + 0.5f) / C);
-            Color col = MixColor(mid, edge, std::pow(vm, 1.4f));
-            col = ShadeColor(col, 0.85f + 0.25f * std::sin(ROSE_PI * u));
-            Tri3(g[i][j], g[i + 1][j], g[i + 1][j + 1], col);
-            Tri3(g[i][j], g[i + 1][j + 1], g[i][j + 1], col);
-        }
-    }
-
-    // Nervures
-    const Color vein = { 200, 240, 255, 150 };
-    const Vector3 lift = Vector3Scale(nrm, 0.012f);
-    for (int i = 0; i < R; ++i) {
-        DrawLine3D(Vector3Add(g[i][C], lift), Vector3Add(g[i + 1][C], lift), vein);
-        if (i >= 1) {
-            DrawLine3D(Vector3Add(g[i][C], lift), Vector3Add(g[i + 1][1], lift), Fade(vein, 0.7f));
-            DrawLine3D(Vector3Add(g[i][C], lift), Vector3Add(g[i + 1][2 * C - 1], lift), Fade(vein, 0.7f));
-        }
-    }
+    for (const Glyph& g : p.en.glyphs) p.en.width += g.adv;
+    for (const Glyph& g : p.ja.glyphs) p.ja.width += g.adv;
+    return p;
 }
 
-// Feuille composée de rosier : pétiole + 2 paires de folioles + foliole terminale.
-static void DrawRoseLeaf(Vector3 node, float phi, float scale) {
-    const Color stalk = { 48, 140, 235, 255 };
-    const Color mid = { 60, 170, 255, 255 };
-    const Color edge = { 18, 74, 185, 255 };
+// Epaisseur du trait : 1 pixel (DrawLineV) tant que la camera n'est pas zoomee,
+// ensuite un vrai trait epais (DrawLineEx).
+struct Pen {
+    bool thin = true;
+    float thick = 1.25f;
+};
+static Pen g_pen;
 
-    const Vector3 out = { std::cos(phi), 0.0f, std::sin(phi) };
-    constexpr int segs = 6;
-    Vector3 q[segs + 1];
-    Vector3 lastDir = out;
-    q[0] = node;
-
-    for (int i = 0; i < segs; ++i) {
-        const float t = (i + 0.5f) / segs;
-        lastDir = Vector3Normalize({ out.x, 0.62f - t, out.z });
-        q[i + 1] = Along(q[i], lastDir, 1.25f * scale / segs);
-        const float r0 = 0.04f * scale * (1.0f - 0.5f * i / segs);
-        const float r1 = 0.04f * scale * (1.0f - 0.5f * (i + 1) / segs);
-        DrawCylinderEx(q[i], q[i + 1], r0, r1, 6, stalk);
-    }
-
-    const Vector3 flat = Vector3Normalize({ out.x, 0.18f, out.z });
-    const float spread[2] = { 1.05f, 0.80f };
-    const int attach[2] = { 3, 5 };
-    const float lens[2] = { 0.95f, 1.15f };
-    const float widths[2] = { 0.34f, 0.40f };
-
-    for (int k = 0; k < 2; ++k) {
-        for (int sgn = -1; sgn <= 1; sgn += 2) {
-            const Vector3 d = RotateY(flat, sgn * spread[k]);
-            DrawLeaflet(q[attach[k]], d, lens[k] * scale, widths[k] * scale,
-                        0.30f, 0.35f, mid, edge);
-        }
-    }
-
-    const Vector3 tipDir = Vector3Normalize({ lastDir.x, 0.05f + 0.3f * lastDir.y, lastDir.z });
-    DrawLeaflet(q[segs], tipDir, 1.35f * scale, 0.46f * scale, 0.30f, 0.35f, mid, edge);
+static void Seg(Vector2 a, Vector2 b, Color c) {
+    if (g_pen.thin) DrawLineV(a, b, c);
+    else DrawLineEx(a, b, g_pen.thick, c);
 }
 
-static void DrawStem(float elapsed) {
-    const Vector3 ground = StemPoint(0.0f);
+// -----------------------------------------------------------------------------
+// Texte courbe : chaque mot suit une ligne (path) qui epouse la forme.
+// -----------------------------------------------------------------------------
+struct Path {
+    std::vector<Vector2> pts;
+    std::vector<float> len;   // longueur cumulee
+};
 
-    // Ondes lumineuses au pied de la tige.
-    for (int i = 0; i < 4; ++i) {
-        const float r = 0.7f + 0.9f * i + 0.12f * std::sin(elapsed * 1.2f + i);
-        DrawCircle3D({ ground.x, GROUND_Y - 0.02f, ground.z }, r,
-                     { 1.0f, 0.0f, 0.0f }, 90.0f,
-                     Fade({ 90, 170, 255, 255 }, 0.30f - 0.06f * i));
-    }
-
-    DrawStemTube();
-
-    // Épines.
-    for (int i = 0; i < 18; ++i) {
-        const float s = 0.05f + i * 0.052f;
-        const float phi = i * 2.17f;
-        const Vector3 c = StemPoint(s);
-        const float r = StemRadius(s);
-        const Vector3 out = { std::cos(phi), 0.0f, std::sin(phi) };
-        const Vector3 b = Along(c, out, r * 0.85f);
-        Vector3 tip = Along(b, out, 0.22f);
-        tip.y -= 0.07f;
-        DrawCylinderEx(b, tip, 0.045f, 0.0f, 6, { 190, 230, 255, 255 });
-    }
-
-    // Feuilles.
-    for (int i = 0; i < 4; ++i) {
-        DrawRoseLeaf(StemPoint(kLeafNodes[i]), 0.6f + i * 2.4f, kLeafScale[i]);
-    }
-
-    // Réceptacle et sépales sous la fleur.
-    const Vector3 recept = { 0.0f, STEM_TOP_Y - 0.02f, 0.0f };
-    DrawSphere(recept, 0.34f, { 35, 110, 225, 255 });
-    DrawSphereWires(recept, 0.345f, 8, 10, Fade({ 150, 215, 255, 255 }, 0.35f));
-
-    for (int i = 0; i < 5; ++i) {
-        const float a = i * (2.0f * ROSE_PI / 5.0f) + 0.3f;
-        const Vector3 dir = { std::cos(a), -0.45f, std::sin(a) };
-        DrawLeaflet({ 0.0f, STEM_TOP_Y + 0.05f, 0.0f }, dir, 1.9f, 0.24f, 0.30f, 0.50f,
-                    { 55, 150, 250, 255 }, { 20, 80, 190, 255 });
-    }
+static Path MakePath(std::vector<Vector2> pts) {
+    Path p;
+    p.len.assign(pts.size(), 0.0f);
+    for (size_t i = 1; i < pts.size(); ++i)
+        p.len[i] = p.len[i - 1] + std::hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+    p.pts = std::move(pts);
+    return p;
 }
 
-// ---------------------------------------------------------------------------
+// Point a la distance d du debut ; "normal" pointe vers le bas des lettres.
+static Vector2 PathAt(const Path& p, float d, Vector2& normal) {
+    size_t i = 1;
+    while (i + 1 < p.pts.size() && p.len[i] < d) ++i;
+    const Vector2 a = p.pts[i - 1], b = p.pts[i];
+    const float l = std::max(0.0001f, p.len[i] - p.len[i - 1]);
+    const float f = (d - p.len[i - 1]) / l;
+    normal = { -(b.y - a.y) / l, (b.x - a.x) / l };
+    return { a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f };
+}
 
-struct Sparkle {
-    Vector2 screen;
-    float depth;
-    float alpha;
-    float size;
+struct Shape {
+    std::vector<Vector2> poly;   // sert seulement a cacher le texte de derriere
+    Rectangle box{};
+    float draw = 1.0f;
+};
+
+struct Word {
+    Path path;
+    float height;
     Color color;
+    bool japanese;
+    int shape;       // -1 = fond
+    float reveal;
 };
+
+struct Scene {
+    std::vector<Shape> shapes;
+    std::vector<Word> words;
+};
+
+static int AddShape(Scene& sc, std::vector<Vector2>&& poly, float draw) {
+    Shape s;
+    float minX = 1e9f, minY = 1e9f, maxX = -1e9f, maxY = -1e9f;
+    for (const Vector2& p : poly) {
+        minX = std::min(minX, p.x); maxX = std::max(maxX, p.x);
+        minY = std::min(minY, p.y); maxY = std::max(maxY, p.y);
+    }
+    s.box = { minX, minY, maxX - minX, maxY - minY };
+    s.poly = std::move(poly);
+    s.draw = draw;
+    sc.shapes.push_back(std::move(s));
+    return static_cast<int>(sc.shapes.size()) - 1;
+}
+
+static bool PointInPoly(Vector2 p, const std::vector<Vector2>& poly) {
+    bool inside = false;
+    for (size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
+        const Vector2& a = poly[i];
+        const Vector2& b = poly[j];
+        if (((a.y > p.y) != (b.y > p.y)) &&
+            (p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x))
+            inside = !inside;
+    }
+    return inside;
+}
+
+static float Cover(const Scene& sc, Vector2 p, int fromShape) {
+    float cover = 0.0f;
+    for (size_t i = static_cast<size_t>(fromShape + 1); i < sc.shapes.size(); ++i) {
+        const Shape& s = sc.shapes[i];
+        if (s.draw <= cover) continue;
+        if (p.x < s.box.x || p.x > s.box.x + s.box.width ||
+            p.y < s.box.y || p.y > s.box.y + s.box.height) continue;
+        if (PointInPoly(p, s.poly)) cover = s.draw;
+        if (cover >= 1.0f) break;
+    }
+    return cover;
+}
+
+// Remplit toute une ligne courbe avec la phrase, mot apres mot.
+static void TextAlong(Scene& sc, const Phrase& ph, const std::vector<Vector2>& line, bool flip,
+                      float h, Color color, bool japanese, int shape, float start, float spread) {
+    if (line.size() < 2) return;
+    const Path full = MakePath(line);
+    const float L = full.len.back();
+    const float W = ph.width * h;
+    const float gap = 0.6f * h;
+    if (L < 0.45f * W) return;
+    const int count = std::max(1, static_cast<int>((L + gap) / (W + gap)));
+    const float wl = (L - gap * (count - 1)) / count;
+    const float size = std::min(h, 1.15f * wl / ph.width);
+    for (int m = 0; m < count; ++m) {
+        constexpr int STEPS = 10;
+        std::vector<Vector2> pts(STEPS + 1);
+        Vector2 n;
+        for (int k = 0; k <= STEPS; ++k)
+            pts[k] = PathAt(full, m * (wl + gap) + wl * k / STEPS, n);
+        if (flip) std::reverse(pts.begin(), pts.end());   // jamais a l'envers
+        sc.words.push_back({ MakePath(std::move(pts)), size, color, japanese, shape,
+                             Progress(start + spread * m / count, 0.6f) });
+    }
+}
+
+// Ecrit un mot courbe trait par trait ; les lettres cachees sont sautees.
+static void DrawWord(const Scene& sc, const Phrase& ph, const Word& w, std::vector<Vector2>& tips) {
+    int total = 0;
+    for (const Glyph& g : ph.glyphs)
+        for (const Stroke& s : g.strokes) total += static_cast<int>(s.size()) - 1;
+    float left = w.reveal * total;
+    const float sx = w.path.len.back() / ph.width;
+    float xo = 0.0f;
+    Vector2 n;
+    for (const Glyph& g : ph.glyphs) {
+        if (left <= 0.0f) return;
+        const Vector2 mid = PathAt(w.path, (xo + 0.45f * g.adv) * sx, n);
+        const float cover = g.strokes.empty() ? 1.0f : Cover(sc, mid, w.shape);
+        const Color col = Alpha(w.color, 1.0f - cover);
+        for (const Stroke& stroke : g.strokes) {
+            for (size_t i = 1; i < stroke.size() && left > 0.0f; ++i) {
+                const float k = std::min(1.0f, left);
+                left -= 1.0f;
+                if (cover > 0.5f) continue;
+                const Vector2 a = stroke[i - 1];
+                const Vector2 d = { (stroke[i].x - a.x) * k, (stroke[i].y - a.y) * k };
+                // Les grands traits sont decoupes pour pouvoir se courber.
+                const int parts = 1 + static_cast<int>(std::hypot(d.x, d.y) / 0.3f);
+                Vector2 prev{};
+                for (int q = 0; q <= parts; ++q) {
+                    const float u = static_cast<float>(q) / parts;
+                    const Vector2 base = PathAt(w.path, (xo + a.x + d.x * u) * sx, n);
+                    const float ly = (a.y + d.y * u - 0.5f) * w.height;
+                    const Vector2 p = { base.x + n.x * ly, base.y + n.y * ly };
+                    if (q > 0) Seg(prev, p, col);
+                    prev = p;
+                }
+                if (w.reveal < 1.0f && left <= 0.0f) tips.push_back(prev);
+            }
+        }
+        xo += g.adv;
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Tige : trois colonnes de texte japonais
+// -----------------------------------------------------------------------------
+static Vector2 StemPoint(float s, float t) {
+    const float sway = 6.0f * std::sin(t * 0.8f + s * 2.0f);
+    return { 38.0f * std::sin(s * 3.0f + 0.5f) * s + sway * s,
+             STEM_TOP_Y + (STEM_BOTTOM_Y - STEM_TOP_Y) * s };
+}
+
+static float StemHalfW(float s) { return 17.0f - 4.0f * s; }
+
+static void BuildStem(Scene& sc, const Phrase& ja, float t) {
+    constexpr int N = 30;
+    std::vector<Vector2> poly;
+    for (int i = 0; i <= N; ++i) {
+        const float s = static_cast<float>(i) / N;
+        const Vector2 p = StemPoint(s, t);
+        poly.push_back({ p.x + StemHalfW(s), p.y });
+    }
+    for (int i = N; i >= 0; --i) {
+        const float s = static_cast<float>(i) / N;
+        const Vector2 p = StemPoint(s, t);
+        poly.push_back({ p.x - StemHalfW(s), p.y });
+    }
+    const int idx = AddShape(sc, std::move(poly), Progress(0.0f, 2.8f));
+
+    for (int col = -1; col <= 1; ++col) {
+        std::vector<Vector2> line;   // du bas vers le haut : la tige pousse
+        for (int i = N; i >= 0; --i) {
+            const float s = static_cast<float>(i) / N;
+            const Vector2 p = StemPoint(s, t);
+            line.push_back({ p.x + col * 0.72f * StemHalfW(s), p.y });
+        }
+        TextAlong(sc, ja, line, false, 7.0f, col == 0 ? BLUE_LIGHT : BLUE_DEEP, true, idx, 0.0f, 2.4f);
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Feuilles et sepales
+// -----------------------------------------------------------------------------
+static float LeafShape(float u) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    return std::pow(std::max(0.0f, std::sin(PI_F * std::pow(u, 0.8f))), 0.75f);
+}
+
+static void BuildLeaf(Scene& sc, const Phrase& ja, Vector2 base, float a0, float length,
+                      float halfW, float bend, float h, float start) {
+    constexpr int N = 28;
+    std::array<Vector2, N + 1> axis{}, nrm{};
+    axis[0] = base;
+    for (int i = 0; i <= N; ++i) {
+        const float a = a0 + bend * static_cast<float>(i) / N;
+        nrm[i] = { -std::sin(a), std::cos(a) };
+        if (i < N) axis[i + 1] = { axis[i].x + std::cos(a) * length / N, axis[i].y + std::sin(a) * length / N };
+    }
+    auto side = [&](int i, float v) {
+        return Vector2{ axis[i].x + nrm[i].x * v, axis[i].y + nrm[i].y * v };
+    };
+    auto width = [&](int i) { return halfW * LeafShape(static_cast<float>(i) / N); };
+
+    std::vector<Vector2> poly;
+    for (int i = 0; i <= N; ++i) poly.push_back(side(i, width(i)));
+    for (int i = N; i >= 0; --i) poly.push_back(side(i, -width(i)));
+    const int idx = AddShape(sc, std::move(poly), Progress(start, 1.2f));
+
+    const bool flip = std::cos(a0) < 0.0f;
+    // La bordure : du texte qui suit le contour.
+    for (float v : { -0.90f, 0.90f }) {
+        std::vector<Vector2> line;
+        for (int i = 1; i < N; ++i) line.push_back(side(i, v * width(i)));
+        TextAlong(sc, ja, line, flip, h, BLUE_DEEP, true, idx, start, 1.5f);
+    }
+    // L'interieur : des lignes qui suivent la courbure de la feuille.
+    const float rowSp = 1.25f * h;
+    const int maxR = static_cast<int>(halfW / rowSp);
+    for (int r = -maxR; r <= maxR; ++r) {
+        std::vector<Vector2> line;
+        for (int i = 0; i <= N; ++i)
+            if (width(i) * 0.90f - 1.1f * h >= std::fabs(r * rowSp)) line.push_back(side(i, r * rowSp));
+        TextAlong(sc, ja, line, flip, h, BLUE_LIGHT, true, idx, start + 0.3f, 1.5f);
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Tete de la rose : bordures et arcs de texte anglais
+// -----------------------------------------------------------------------------
+static float PetalShape(float u) {
+    u = std::clamp(u, 0.0f, 1.0f);
+    const float s = std::sin(PI_F * std::pow(u, 0.75f));
+    return std::pow(std::max(0.0f, s), 0.55f);
+}
+
+static void BuildHead(Scene& sc, const Phrase& en, float bloom, float t, float breath) {
+    constexpr int K = 16;
+    for (int ring = 0; ring < RINGS; ++ring) {
+        const int n = RING_COUNT[ring];
+        const float f = static_cast<float>(ring) / static_cast<float>(RINGS - 1);
+        const float delay = (1.0f - f) * 0.18f;
+        const float open = SmoothStep(delay, delay + 0.78f, bloom);
+        const float Te = RING_TIP[ring] * (0.40f + 0.60f * open) * breath;
+        const float b = 0.12f * Te;
+        const float span = Te - b;
+        const float r66 = b + span * 0.62f;
+        const float hw = std::min(1.22f * PI_F * r66 / static_cast<float>(n), 0.62f * Te)
+                       * (0.62f + 0.38f * open);
+        const float h = 0.90f * RING_TEXT[ring];
+        const float offset = 0.31f + 0.57f * static_cast<float>(ring);
+        const Color inner = (ring % 2 == 0) ? ROSE_DEEP : ROSE_LIGHT;
+
+        for (int j = 0; j < n; ++j) {
+            const float theta0 = offset + TAU_F * static_cast<float>(j) / static_cast<float>(n);
+            const float theta = theta0 + 0.012f * std::sin(t * 0.7f + j * 1.9f + ring);
+            const Vector2 d = { std::cos(theta), std::sin(theta) };
+            const Vector2 nr = { -d.y, d.x };
+
+            auto center = [&](float u) {
+                const float r = b + span * u;
+                const float lat = PETAL_SWIRL * Te * u * u;
+                return Vector2{ d.x * r + nr.x * lat, d.y * r + nr.y * lat };
+            };
+            auto edgePoint = [&](float u, float v) {
+                const Vector2 c = center(u);
+                const float w = v * hw * PetalShape(u) * (1.0f + PETAL_ASYM * v);
+                return Vector2{ c.x + nr.x * w, c.y + nr.y * w };
+            };
+
+            std::vector<Vector2> poly;
+            for (int q = 0; q <= K; ++q)
+                poly.push_back(edgePoint(0.5f - 0.5f * std::cos(PI_F * q / K), -1.0f));
+            for (int q = K - 1; q >= 1; --q)
+                poly.push_back(edgePoint(0.5f - 0.5f * std::cos(PI_F * q / K), 1.0f));
+            const float start = 6.0f + 1.25f * ring + 0.09f * j;
+            const int idx = AddShape(sc, std::move(poly), Progress(start, 1.0f));
+
+            // La bordure : du texte qui fait le tour du petale.
+            std::vector<Vector2> rim;
+            for (int q = 2; q <= 2 * K - 2; ++q) {
+                const bool first = q <= K;
+                const float u = 0.5f - 0.5f * std::cos(PI_F * (first ? q : 2 * K - q) / K);
+                rim.push_back(edgePoint(u, first ? -0.90f : 0.90f));
+            }
+            TextAlong(sc, en, rim, std::sin(theta0) > 0.0f, h, ROSE_DARK, false, idx, start, 1.2f);
+
+            // L'interieur : des arcs courbes autour du coeur.
+            const bool flip = std::sin(theta0) > 0.0f;
+            for (float s = 0.20f * span; s < 0.90f * span; s += 1.25f * h) {
+                const float u = s / span;
+                const float half = hw * PetalShape(u) * 0.90f - 1.1f * h;
+                if (half <= 0.0f) continue;
+                const Vector2 c = center(u);
+                const float R = std::max(1.0f, std::hypot(c.x, c.y));
+                const float phi = std::atan2(c.y, c.x);
+                std::vector<Vector2> arc;
+                for (int q = 0; q <= 8; ++q) {
+                    const float a = phi + half * (q / 4.0f - 1.0f) / R;
+                    arc.push_back({ R * std::cos(a), R * std::sin(a) });
+                }
+                TextAlong(sc, en, arc, flip, h, inner, false, idx, start + 0.9f * u, 0.3f);
+            }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Fond : grands cercles de texte pale autour de la rose
+// -----------------------------------------------------------------------------
+static void BuildBackground(Scene& sc, const Phrases& ph, float t) {
+    int ring = 0;
+    for (float R = 315.0f; R < 900.0f; R += 34.0f, ++ring) {
+        const bool japanese = (ring % 2) == 1;
+        const Phrase& p = japanese ? ph.ja : ph.en;
+        const Color c = Alpha(japanese ? BLUE_LIGHT : ROSE_LIGHT, 0.45f);
+        const float turn = t * 0.012f * (japanese ? -1.0f : 1.0f);   // les cercles tournent
+        constexpr int ARCS = 12;
+        for (int a = 0; a < ARCS; ++a) {
+            std::vector<Vector2> line;
+            for (int q = 0; q <= 10; ++q) {
+                const float ang = turn + TAU_F * (a + 0.95f * q / 10.0f) / ARCS;
+                line.push_back({ R * std::cos(ang), R * std::sin(ang) });
+            }
+            const bool flip = std::sin(TAU_F * (a + 0.5f) / ARCS + turn) > 0.0f;
+            TextAlong(sc, p, line, flip, 10.0f, c, japanese, -1, 0.15f * ring, 1.5f);
+        }
+    }
+}
+
+struct LeafSpec {
+    float s, angle, length, halfW, bend;
+};
+
+static constexpr std::array<LeafSpec, 3> LEAVES = { {
+    { 0.40f, -0.21f, 215.0f, 44.0f, 0.80f },
+    { 0.62f, 3.35f, 190.0f, 40.0f, -0.80f },
+    { 0.84f, -0.14f, 130.0f, 30.0f, 0.70f }
+} };
+
+static void BuildScene(Scene& sc, const Phrases& ph, float bloom, float t) {
+    sc.shapes.clear();
+    sc.words.clear();
+
+    const float breath = 1.0f + 0.012f * std::sin(t * 1.3f);
+
+    BuildBackground(sc, ph, t);
+    BuildStem(sc, ph.ja, t);
+    int leafNo = 0;
+    for (const LeafSpec& L : LEAVES) {
+        BuildLeaf(sc, ph.ja, StemPoint(L.s, t), L.angle + 0.04f * std::sin(t * 0.9f + leafNo),
+                  L.length, L.halfW, L.bend, 8.0f, 2.0f + 0.9f * leafNo);
+        ++leafNo;
+    }
+
+    const float open0 = SmoothStep(0.18f, 0.96f, bloom);
+    const float outer = RING_TIP[0] * (0.40f + 0.60f * open0) * breath;
+    constexpr std::array<float, 5> SEPAL_DEG = { 45.0f, 67.5f, 90.0f, 112.5f, 135.0f };
+    for (size_t i = 0; i < SEPAL_DEG.size(); ++i) {
+        const float a = SEPAL_DEG[i] * PI_F / 180.0f;
+        const float bend = (SEPAL_DEG[i] < 85.0f) ? -0.55f : (SEPAL_DEG[i] > 95.0f ? 0.55f : 0.0f);
+        const float len = outer * 0.55f;
+        const Vector2 base = { std::cos(a) * outer * 0.60f, std::sin(a) * outer * 0.60f };
+        BuildLeaf(sc, ph.ja, base, a, len, 0.17f * len, bend, 6.0f, 5.0f + 0.15f * i);
+    }
+
+    BuildHead(sc, ph.en, bloom, t, breath);
+
+    // A la fin, des mots courbes tombent comme des petales.
+    const float appear = Progress(16.0f, 3.0f);
+    if (appear <= 0.0f) return;
+    const int top = static_cast<int>(sc.shapes.size()) - 1;
+    for (int i = 0; i < 24; ++i) {
+        const float fr = std::fmod(i * 0.6180339f, 1.0f);
+        const float life = std::fmod((t - 16.0f) * (0.05f + 0.04f * fr) + i * 0.291f, 1.0f);
+        const float x = (std::fmod(i * 0.7548777f, 1.0f) * 2.0f - 1.0f) * 460.0f
+                      + 40.0f * std::sin(t * 0.8f + i);
+        const float y = -360.0f + life * 960.0f;
+        const float spin = 0.6f * std::sin(t * (0.6f + fr) + i);
+        std::vector<Vector2> line;
+        for (int q = 0; q <= 8; ++q) {
+            const float a = spin - 2.2f + 1.3f * (q / 8.0f);
+            line.push_back({ x + 38.0f * std::cos(a), y + 38.0f * std::sin(a) });
+        }
+        TextAlong(sc, ph.en, line, false, 6.5f, Alpha(ROSE_DEEP, appear), false, top, 16.0f, 0.0f);
+    }
+}
+
+static void DrawDot(Vector2 p, float r, Color c) {
+    DrawCircleSector(p, r, 0.0f, 360.0f, 12, c);
+}
 
 int main() {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
-    InitWindow(SCREEN_W, SCREEN_H, "A rose made of I Love You");
+    InitWindow(SCREEN_W, SCREEN_H, "Rose 2D - I LOVE YOU / Aishiteru");
+    if (!IsWindowReady()) return 1;
     SetTargetFPS(60);
 
-    Camera3D camera{};
-    camera.up = { 0.0f, 1.0f, 0.0f };
-    camera.fovy = 42.0f;
-    camera.projection = CAMERA_PERSPECTIVE;
+    const Phrases phrases = MakePhrases();
 
-    // Police intégrée à raylib : aucun fichier externe requis.
-    Font font = GetFontDefault();
-    SetTextureFilter(font.texture, TEXTURE_FILTER_BILINEAR);
-    const Vector2 measure10 = MeasureTextEx(font, "I Love You", 10.0f, 0.5f);
-    const float wordWorld = WORD_FONT_WORLD * measure10.x / 10.0f;
-
-    // Étoiles en coordonnées écran normalisées (x, y, phase).
-    std::vector<Vector3> stars;
-    for (int i = 0; i < 220; ++i) {
-        stars.push_back({
-            GetRandomValue(0, 1000) / 1000.0f,
-            GetRandomValue(0, 1000) / 1000.0f,
-            GetRandomValue(0, 628) / 100.0f
-        });
-    }
+    TraceLog(LOG_INFO, "Commandes : ESPACE pause | FLECHE DROITE accelerer | O ouvrir | F fermer | A auto | R recommencer");
+    TraceLog(LOG_INFO, "Souris gauche : deplacer | Molette ou +/- : zoom | S : capture d'ecran");
 
     float bloom = 0.0f;
+    float bloomTarget = 1.0f;
     float elapsed = 0.0f;
-    bool autoBloom = true;
-
-    float yaw = 0.35f;
-    float pitchUser = 0.0f;
     float zoom = 1.0f;
+    Vector2 pan = { 0.0f, 0.0f };
+    std::array<Vector2, 110> stars{};
+    for (size_t i = 0; i < stars.size(); ++i) {
+        const float index = static_cast<float>(i + 1);
+        stars[i] = {
+            std::fmod(index * 0.6180339f, 1.0f),
+            std::fmod(index * 0.7548777f, 1.0f)
+        };
+    }
+    bool autoBloom = true;
+    bool paused = false;
+    Scene scene;
+    scene.shapes.reserve(128);
+    scene.words.reserve(5000);
 
     while (!WindowShouldClose()) {
         const float dt = GetFrameTime();
-        elapsed += dt;
-
-        if (IsKeyPressed(KEY_SPACE)) autoBloom = !autoBloom;
+        if (IsKeyPressed(KEY_SPACE)) paused = !paused;
+        if (IsKeyPressed(KEY_O)) { autoBloom = false; bloomTarget = 1.0f; }
+        if (IsKeyPressed(KEY_F)) { autoBloom = false; bloomTarget = 0.0f; }
+        if (IsKeyPressed(KEY_A)) { autoBloom = true; bloomTarget = 1.0f; }
         if (IsKeyPressed(KEY_R)) {
-            bloom = 0.0f; elapsed = 0.0f; autoBloom = true;
-            yaw = 0.35f; pitchUser = 0.0f; zoom = 1.0f;
+            elapsed = 0.0f; g_time = 0.0f; bloom = 0.0f; bloomTarget = 1.0f;
+            zoom = 1.0f; pan = { 0.0f, 0.0f };
+            autoBloom = true; paused = false;
         }
-        if (autoBloom) bloom = std::min(1.0f, bloom + dt * 0.11f);
+        if (IsKeyPressed(KEY_S)) TakeScreenshot("rose2d.png");
 
-        // Souris : glisser pour tourner / incliner, molette pour zoomer.
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
-            const Vector2 d = GetMouseDelta();
-            yaw -= d.x * 0.006f;
-            pitchUser = std::clamp(pitchUser + d.y * 0.004f, -0.15f, 0.15f);
-        } else {
-            yaw += dt * 0.10f;
+        if (!paused) {
+            constexpr float ANIMATION_SPEED = 1.35f;
+            elapsed += dt * ANIMATION_SPEED;
+            g_time += dt * ANIMATION_SPEED * (IsKeyDown(KEY_RIGHT) ? 5.0f : 1.0f);
+            if (autoBloom) bloom = Progress(8.0f, 9.0f);
+            else {
+                const float speed = dt * 0.20f * ANIMATION_SPEED;
+                if (bloom < bloomTarget) bloom = std::min(bloomTarget, bloom + speed);
+                else bloom = std::max(bloomTarget, bloom - speed);
+            }
         }
-        const bool zoomIn = IsKeyDown(KEY_EQUAL) || IsKeyDown(KEY_KP_ADD);
-        const bool zoomOut = IsKeyDown(KEY_MINUS) || IsKeyDown(KEY_KP_SUBTRACT);
-        if (zoomIn != zoomOut) {
-            zoom += (zoomOut ? 1.0f : -1.0f) * dt * 0.75f;
-        }
-        zoom -= GetMouseWheelMove() * 0.08f;
-        zoom = std::clamp(zoom, 0.90f, 1.7f);
-
-        // La caméra cadre toute la plante afin que la tige et la tête restent visibles.
-        const float ease = SmoothStep(0.0f, 1.0f, bloom);
-        const float elevation = std::clamp(
-            Lerp(61.0f * DEG2RAD, 33.0f * DEG2RAD, ease) + pitchUser,
-            0.25f, 0.75f);
-        const float dist = Lerp(17.0f, 19.5f, ease) * zoom;
-        camera.target = { 0.0f, -3.0f, 0.0f };
-        camera.position = {
-            camera.target.x + dist * std::cos(elevation) * std::sin(yaw),
-            camera.target.y + dist * std::sin(elevation),
-            camera.target.z + dist * std::cos(elevation) * std::cos(yaw)
-        };
 
         const int sw = GetScreenWidth();
         const int sh = GetScreenHeight();
 
-        RenderCtx ctx;
-        ctx.camera = camera;
-        ctx.forward = Vector3Normalize(Vector3Subtract(camera.target, camera.position));
-        ctx.font = font;
-        ctx.measure10 = measure10;
-        ctx.wordWorld = wordWorld;
-        ctx.pixelsK = sh / (2.0f * std::tan(camera.fovy * 0.5f * DEG2RAD));
+        const bool zoomIn = IsKeyDown(KEY_EQUAL) || IsKeyDown(KEY_KP_ADD);
+        const bool zoomOut = IsKeyDown(KEY_MINUS) || IsKeyDown(KEY_KP_SUBTRACT);
+        if (zoomIn != zoomOut) zoom *= 1.0f + (zoomIn ? 1.0f : -1.0f) * dt * 1.2f;
+        zoom *= 1.0f + GetMouseWheelMove() * 0.10f;
+        zoom = std::clamp(zoom, 0.45f, 8.0f);
 
-        auto DepthOf = [&](Vector3 p) {
-            return Vector3DotProduct(Vector3Subtract(p, camera.position), ctx.forward);
-        };
-
-        // Pétales triés de l'arrière vers l'avant (algorithme du peintre).
-        const std::vector<Petal> petals = BuildPetals(bloom);
-        std::vector<std::pair<float, int>> order;
-        order.reserve(petals.size());
-        for (size_t i = 0; i < petals.size(); ++i) {
-            const Vector3 c = PetalPoint(petals[i], 0.55f, 0.0f);
-            order.push_back({ Vector3Distance(camera.position, c), static_cast<int>(i) });
+        Camera2D cam{};
+        cam.zoom = (static_cast<float>(std::min(sw, sh)) / 1000.0f) * zoom;
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+            const Vector2 delta = GetMouseDelta();
+            pan.x -= delta.x / cam.zoom;
+            pan.y -= delta.y / cam.zoom;
         }
-        std::sort(order.begin(), order.end(),
-                  [](const auto& a, const auto& b) { return a.first > b.first; });
+        cam.offset = { sw * 0.5f, sh * HEAD_SCREEN_Y };
+        cam.target = pan;
+        g_pen.thin = cam.zoom <= 1.04f;
+        g_pen.thick = 1.25f;
 
-        // Lucioles qui montent autour de la rose et de la tige.
-        const float flowerDepth = DepthOf({ 0.0f, 0.3f, 0.0f });
-        std::vector<Sparkle> back, front;
-        for (int i = 0; i < 120; ++i) {
-            const float fr = std::fmod(i * 0.618f, 1.0f);
-            const float a = i * GOLDEN_ANGLE + elapsed * 0.15f;
-            const float radius = 1.8f + 2.8f * fr;
-            const float travel = std::fmod(elapsed * (0.25f + 0.15f * fr) + i * 0.9f, 7.5f);
-            const Vector3 p = { std::cos(a) * radius, -4.5f + travel, std::sin(a) * radius };
-            Sparkle s;
-            s.screen = GetWorldToScreen(p, camera);
-            s.depth = DepthOf(p);
-            s.alpha = std::sin(ROSE_PI * travel / 7.5f) * (0.35f + 0.35f * std::sin(elapsed * 2.0f + i));
-            s.size = 1.2f + 1.3f * fr;
-            s.color = (i % 3 == 0) ? Color{ 150, 215, 255, 255 } : Color{ 255, 150, 220, 255 };
-            (s.depth > flowerDepth ? back : front).push_back(s);
-        }
-        auto DrawSparkles = [](const std::vector<Sparkle>& list) {
-            for (const Sparkle& s : list) {
-                DrawCircleV(s.screen, s.size * 3.0f, Fade(s.color, s.alpha * 0.12f));
-                DrawCircleV(s.screen, s.size, Fade(s.color, s.alpha));
-            }
-        };
+        BuildScene(scene, phrases, bloom, elapsed);
 
         BeginDrawing();
-
-        // Fond dégradé + étoiles scintillantes.
-        DrawRectangleGradientV(0, 0, sw, sh, { 12, 7, 34, 255 }, { 3, 2, 12, 255 });
+        ClearBackground(NIGHT_BG);
         for (size_t i = 0; i < stars.size(); ++i) {
-            const float twinkle = 0.55f + 0.45f * std::sin(elapsed * 1.7f + stars[i].z);
-            DrawCircleV({ stars[i].x * sw, stars[i].y * sh }, 0.8f + twinkle,
-                        Fade({ 220, 205, 255, 255 }, twinkle * 0.8f));
+            const float twinkle = 0.60f + 0.40f * (0.5f + 0.5f * std::sin(elapsed * 2.0f + i * 2.4f));
+            const float radius = (i % 9 == 0) ? 1.5f : 0.8f;
+            DrawCircleV({ stars[i].x * sw, stars[i].y * sh }, radius, Fade(RAYWHITE, twinkle));
         }
 
-        // Halo rose derrière la fleur, léger halo bleu autour de la tige.
-        {
-            const Vector2 fc = GetWorldToScreen({ 0.0f, 0.3f, 0.0f }, camera);
-            const float R = 3.8f * ctx.pixelsK / std::max(flowerDepth, 0.5f);
-            for (int i = 0; i < 12; ++i) {
-                const float t = static_cast<float>(i) / 12.0f;
-                DrawCircleV(fc, R * (1.0f - t), Fade({ 255, 60, 160, 255 }, 0.018f * ease + 0.004f));
-            }
-            const Vector3 sm = StemPoint(0.45f);
-            const Vector2 sc = GetWorldToScreen(sm, camera);
-            const float R2 = 2.6f * ctx.pixelsK / std::max(DepthOf(sm), 0.5f);
-            for (int i = 0; i < 8; ++i) {
-                const float t = static_cast<float>(i) / 8.0f;
-                DrawCircleV(sc, R2 * (1.0f - t), Fade({ 60, 130, 255, 255 }, 0.014f));
-            }
+        BeginMode2D(cam);
+
+        std::vector<Vector2> tips;
+        for (const Word& w : scene.words) {
+            if (w.reveal <= 0.0f) continue;
+            DrawWord(scene, w.japanese ? phrases.ja : phrases.en, w, tips);
         }
+        for (const Vector2& p : tips) DrawDot(p, 1.6f, ROSE_DARK);   // pointes des stylos
 
-        BeginMode3D(camera);
-        DrawStem(elapsed);
-        EndMode3D();
-
-        DrawSparkles(back);
-
-        // La rose : chaque pétale (fond + mots) de l'arrière vers l'avant.
-        for (const auto& item : order) {
-            DrawPetal2D(petals[item.second], ctx);
-        }
-
-        DrawSparkles(front);
-
-        DrawText("ESPACE : pause/reprise    R : recommencer    "
-                 "Souris : tourner    +/- : zoom",
-                 20, sh - 34, 16, Fade(RAYWHITE, 0.65f));
-
+        EndMode2D();
         EndDrawing();
     }
 
