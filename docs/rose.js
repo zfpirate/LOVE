@@ -81,7 +81,7 @@ function along(sc,ph,line,flip,h,color,index,start,spread,t,alpha=1) {
 function stemPoint(s,t) {
   return [38*sin(s*3+.5)*s+6*sin(t*.8+s*2)*s,120+440*s];
 }
-function leaf(sc,base,a0,length,halfW,bend,h,start,t) {
+function leaf(sc,base,a0,length,halfW,bend,h,start,t,synchronized=false) {
   const N=28, axis=[base], normals=[];
   for(let i=0;i<=N;i++) {
     const a=a0+bend*i/N;
@@ -93,16 +93,17 @@ function leaf(sc,base,a0,length,halfW,bend,h,start,t) {
   const poly=[];
   for(let i=0;i<=N;i++) poly.push(side(i,width(i)));
   for(let i=N;i>=0;i--) poly.push(side(i,-width(i)));
-  const index=shape(sc,poly,progress(t,start,1.2)), flip=cos(a0)<0;
+  const index=shape(sc,poly,progress(t,start,synchronized?1.8:1.2)), flip=cos(a0)<0;
+  const spread=synchronized?1.6:1.5;
   for(const v of [-.9,.9]) {
     const line=[]; for(let i=1;i<N;i++) line.push(side(i,v*width(i)));
-    along(sc,ja,line,flip,h,colors.blue,index,start,1.5,t);
+    along(sc,ja,line,flip,h,colors.blue,index,start,spread,t);
   }
   const spacing=1.25*h, max=Math.floor(halfW/spacing);
   for(let r=-max;r<=max;r++) {
     const line=[];
     for(let i=0;i<=N;i++) if(width(i)*.9-1.1*h>=Math.abs(r*spacing)) line.push(side(i,r*spacing));
-    along(sc,ja,line,flip,h,colors.bright,index,start+.3,1.5,t);
+    along(sc,ja,line,flip,h,colors.bright,index,start+(synchronized?0:.3),spread,t);
   }
 }
 function build(sc,t) {
@@ -110,14 +111,14 @@ function build(sc,t) {
   const poly=[];
   for(let i=0;i<=30;i++) { const s=i/30,p=stemPoint(s,t); poly.push([p[0]+17-4*s,p[1]]); }
   for(let i=30;i>=0;i--) { const s=i/30,p=stemPoint(s,t); poly.push([p[0]-17+4*s,p[1]]); }
-  const stem=shape(sc,poly,progress(t,0,2.8));
+  const stem=shape(sc,poly,progress(t,0,1.8));
   for(let col=-1;col<=1;col++) {
     const line=[];
     for(let i=30;i>=0;i--) { const s=i/30,p=stemPoint(s,t); line.push([p[0]+col*.72*(17-4*s),p[1]]); }
-    along(sc,ja,line,false,7,col===0?colors.bright:colors.blue,stem,0,2.4,t);
+    along(sc,ja,line,false,7,col===0?colors.bright:colors.blue,stem,0,1.6,t);
   }
   const leaves=[[.4,-.21,215,44,.8],[.62,3.35,190,40,-.8],[.84,-.14,130,30,.7]];
-  leaves.forEach(([s,a,l,w,b],i)=>leaf(sc,stemPoint(s,t),a+.04*sin(t*.9+i),l,w,b,8,2+.9*i,t));
+  leaves.forEach(([s,a,l,w,b],i)=>leaf(sc,stemPoint(s,t),a+.04*sin(t*.9+i),l,w,b,8,0,t,true));
   const outer=272*(.4+.6*smooth(.18,.96,bloom))*breath;
   [45,67.5,90,112.5,135].forEach((deg,i)=>{
     const a=deg*Math.PI/180, l=outer*.55;

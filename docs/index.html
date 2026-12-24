@@ -4,38 +4,25 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#100b12">
-    <meta name="description" content="Une rose animée, dessinée en traits avec I LOVE YOU et AISHITERU.">
     <title>Rose I Love You</title>
     <link rel="canonical" href="https://zfpirate.github.io/LOVE/">
     <link rel="stylesheet" href="styles.css">
     <script src="rose.js" defer></script>
   </head>
   <body>
-    <div class="page-shell">
-      <header class="topbar">
-        <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✳</span> atelier <strong>rose</strong></a>
-        <a class="github-link" href="https://github.com/zfpirate/LOVE">Projet open source ↗</a>
-      </header>
-      <main class="hero">
-        <section class="intro" aria-labelledby="page-title">
-          <p class="eyebrow"><span></span> UNE FLEUR FAITE DE MOTS</p>
-          <h1 id="page-title">Les mots<br>font <em>éclore</em><span class="period">.</span></h1>
-          <p class="description">La rose se dessine trait par trait avec <strong>« I LOVE YOU »</strong>. Sa tige et ses feuilles portent le mot japonais <strong>« AISHITERU »</strong>.</p>
-          <div class="actions">
-            <button class="play-button" id="replay" type="button">Revoir l’éclosion</button>
-            <button class="play-button" id="pause" type="button">Pause</button>
-            <a class="release-link" href="https://github.com/zfpirate/LOVE/releases/latest">Télécharger pour Windows ↗</a>
-          </div>
-          <p class="caption">Faites glisser la rose pour la déplacer. Utilisez la molette pour zoomer.</p>
-        </section>
-        <section class="flower-scene" aria-label="Animation de la rose">
-          <canvas id="rose" role="img" aria-label="Rose animée composée des traits des mots I LOVE YOU et AISHITERU"></canvas>
-        </section>
-      </main>
-      <footer class="footer">
-        <span>Rose I Love You</span>
-        <span>Tracés japonais issus de <a href="https://kanjivg.tagaini.net/">KanjiVG</a>, © Ulrich Apel, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a></span>
-      </footer>
-    </div>
+    <main class="scene">
+      <h1>Rose <em>I Love You</em></h1>
+      <section class="flower-scene" aria-label="Animation de la rose">
+        <canvas id="rose" role="img" aria-label="Rose animée composée des mots I LOVE YOU et AISHITERU"></canvas>
+      </section>
+      <div class="actions">
+        <button id="replay" type="button">Rejouer</button>
+        <button id="pause" type="button">Pause</button>
+      </div>
+    </main>
+    <footer>
+      <a href="https://github.com/zfpirate/LOVE">GitHub</a>
+      <span>Tracés japonais · <a href="https://kanjivg.tagaini.net/">KanjiVG</a>, © Ulrich Apel · <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a></span>
+    </footer>
   </body>
 </html>

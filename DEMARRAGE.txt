@@ -1,6 +1,8 @@
 Rose I Love You - version corrigee
 
 Windows
+La fenetre s'ouvre en plein ecran sans bordure sur l'ecran principal.
+La scene reste au format 16:9, avec des marges noires si necessaire.
 Gardez RoseILoveYou.exe et raylib.dll dans le meme dossier, puis lancez
 RoseILoveYou.exe. Les boutons en bas permettent de mettre en pause,
 rejouer, ouvrir et fermer la rose. Auto reprend l'eclosion automatique.

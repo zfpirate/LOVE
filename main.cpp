@@ -22,8 +22,8 @@
 // CC BY-SA 3.0 - http://kanjivg.tagaini.net
 // =============================================================================
 
-constexpr int SCREEN_W = 1000;
-constexpr int SCREEN_H = 1000;
+constexpr int SCREEN_W = 1920;
+constexpr int SCREEN_H = 1080;
 constexpr float PI_F = 3.14159265358979323846f;
 constexpr float TAU_F = 2.0f * PI_F;
 constexpr float GOLDEN_ANGLE = 2.39996323f;
@@ -376,7 +376,7 @@ static void BuildStem(Scene& sc, const Phrase& ja, float t) {
         const Vector2 p = StemPoint(s, t);
         poly.push_back({ p.x - StemHalfW(s), p.y });
     }
-    const int idx = AddShape(sc, std::move(poly), Progress(0.0f, 2.8f));
+    const int idx = AddShape(sc, std::move(poly), Progress(0.0f, 1.8f));
 
     for (int col = -1; col <= 1; ++col) {
         std::vector<Vector2> line;   // du bas vers le haut : la tige pousse
@@ -385,7 +385,7 @@ static void BuildStem(Scene& sc, const Phrase& ja, float t) {
             const Vector2 p = StemPoint(s, t);
             line.push_back({ p.x + col * 0.72f * StemHalfW(s), p.y });
         }
-        TextAlong(sc, ja, line, false, 7.0f, col == 0 ? BLUE_LIGHT : BLUE_DEEP, true, idx, 0.0f, 2.4f);
+        TextAlong(sc, ja, line, false, 7.0f, col == 0 ? BLUE_LIGHT : BLUE_DEEP, true, idx, 0.0f, 1.6f);
     }
 }
 
@@ -398,7 +398,7 @@ static float LeafShape(float u) {
 }
 
 static void BuildLeaf(Scene& sc, const Phrase& ja, Vector2 base, float a0, float length,
-                      float halfW, float bend, float h, float start) {
+                      float halfW, float bend, float h, float start, bool synchronized = false) {
     constexpr int N = 28;
     std::array<Vector2, N + 1> axis{}, nrm{};
     axis[0] = base;
@@ -415,14 +415,15 @@ static void BuildLeaf(Scene& sc, const Phrase& ja, Vector2 base, float a0, float
     std::vector<Vector2> poly;
     for (int i = 0; i <= N; ++i) poly.push_back(side(i, width(i)));
     for (int i = N; i >= 0; --i) poly.push_back(side(i, -width(i)));
-    const int idx = AddShape(sc, std::move(poly), Progress(start, 1.2f));
+    const int idx = AddShape(sc, std::move(poly), Progress(start, synchronized ? 1.8f : 1.2f));
+    const float spread = synchronized ? 1.6f : 1.5f;
 
     const bool flip = std::cos(a0) < 0.0f;
     // La bordure : du texte qui suit le contour.
     for (float v : { -0.90f, 0.90f }) {
         std::vector<Vector2> line;
         for (int i = 1; i < N; ++i) line.push_back(side(i, v * width(i)));
-        TextAlong(sc, ja, line, flip, h, BLUE_DEEP, true, idx, start, 1.5f);
+        TextAlong(sc, ja, line, flip, h, BLUE_DEEP, true, idx, start, spread);
     }
     // L'interieur : des lignes qui suivent la courbure de la feuille.
     const float rowSp = 1.25f * h;
@@ -431,7 +432,7 @@ static void BuildLeaf(Scene& sc, const Phrase& ja, Vector2 base, float a0, float
         std::vector<Vector2> line;
         for (int i = 0; i <= N; ++i)
             if (width(i) * 0.90f - 1.1f * h >= std::fabs(r * rowSp)) line.push_back(side(i, r * rowSp));
-        TextAlong(sc, ja, line, flip, h, BLUE_LIGHT, true, idx, start + 0.3f, 1.5f);
+        TextAlong(sc, ja, line, flip, h, BLUE_LIGHT, true, idx, start + (synchronized ? 0.0f : 0.3f), spread);
     }
 }
 
@@ -559,7 +560,7 @@ static void BuildScene(Scene& sc, const Phrases& ph, float bloom, float t) {
     int leafNo = 0;
     for (const LeafSpec& L : LEAVES) {
         BuildLeaf(sc, ph.ja, StemPoint(L.s, t), L.angle + 0.04f * std::sin(t * 0.9f + leafNo),
-                  L.length, L.halfW, L.bend, 8.0f, 2.0f + 0.9f * leafNo);
+                  L.length, L.halfW, L.bend, 8.0f, 0.0f, true);
         ++leafNo;
     }
 
@@ -656,24 +657,29 @@ static std::array<Control, 5> Controls(int width, int height, bool paused) {
     }};
 }
 
-static void DrawControls(const std::array<Control, 5>& controls, bool autoBloom) {
-    const Vector2 mouse = GetMousePosition();
-    DrawRectangle(0, GetScreenHeight()-60, GetScreenWidth(), 60, Color{24, 13, 23, 245});
+static void DrawControls(const std::array<Control, 5>& controls, bool autoBloom, int width, int height, Vector2 origin) {
+    const Vector2 rawMouse = GetMousePosition();
+    const Vector2 mouse = {rawMouse.x-origin.x, rawMouse.y-origin.y};
+    DrawRectangle(static_cast<int>(origin.x), static_cast<int>(origin.y)+height-60, width, 60, Color{24, 13, 23, 245});
     for (const Control& c : controls) {
         const bool hover = CheckCollisionPointRec(mouse, c.bounds);
         const bool active = c.action == Action::Auto && autoBloom;
-        DrawRectangleRounded(c.bounds, 0.22f, 8, hover || active ? Color{115, 39, 67, 255} : Color{61, 25, 43, 255});
+        Rectangle bounds = c.bounds;
+        bounds.x += origin.x; bounds.y += origin.y;
+        DrawRectangleRounded(bounds, 0.22f, 8, hover || active ? Color{115, 39, 67, 255} : Color{61, 25, 43, 255});
         const int font = std::clamp(static_cast<int>(c.bounds.width / 7.5f), 10, 18);
         const int tw = MeasureText(c.label, font);
-        DrawText(c.label, static_cast<int>(c.bounds.x + (c.bounds.width-tw)/2),
-                 static_cast<int>(c.bounds.y + (c.bounds.height-font)/2), font, RAYWHITE);
+        DrawText(c.label, static_cast<int>(bounds.x + (bounds.width-tw)/2),
+                 static_cast<int>(bounds.y + (bounds.height-font)/2), font, RAYWHITE);
     }
 }
 
-int main() {
+int RoseMain() {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
     InitWindow(SCREEN_W, SCREEN_H, "Rose 2D - I LOVE YOU / Aishiteru");
     if (!IsWindowReady()) return 1;
+    // Use the display's native pixels without changing its video mode.
+    ToggleBorderlessWindowed();
     SetTargetFPS(60);
 
     const Phrases phrases = MakePhrases();
@@ -713,11 +719,15 @@ int main() {
             keyOpen |= key == KEY_O; keyClose |= key == KEY_F;
             keyAuto |= key == KEY_A; keyShot |= key == KEY_S;
         }
-        const int sw = GetScreenWidth();
-        const int sh = GetScreenHeight();
+        const int screenW = GetScreenWidth(), screenH = GetScreenHeight();
+        const int unit = std::max(1, std::min(screenW / 16, screenH / 9));
+        const int sw = 16 * unit, sh = 9 * unit;
+        const Vector2 origin = {static_cast<float>((screenW-sw)/2), static_cast<float>((screenH-sh)/2)};
         const auto controls = Controls(sw, sh, paused);
-        const Vector2 mouse = GetMousePosition();
-        bool overControls = mouse.y >= sh - 60;
+        const Vector2 rawMouse = GetMousePosition();
+        const Vector2 mouse = {rawMouse.x-origin.x, rawMouse.y-origin.y};
+        const bool insideView = mouse.x >= 0 && mouse.x < sw && mouse.y >= 0 && mouse.y < sh;
+        bool overControls = insideView && mouse.y >= sh - 60;
         bool changed = false;
         if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && overControls) {
             for (const Control& c : controls) {
@@ -762,13 +772,13 @@ int main() {
         const bool zoomIn = IsKeyDown(KEY_EQUAL) || IsKeyDown(KEY_KP_ADD);
         const bool zoomOut = IsKeyDown(KEY_MINUS) || IsKeyDown(KEY_KP_SUBTRACT);
         if (zoomIn != zoomOut) zoom *= 1.0f + (zoomIn ? 1.0f : -1.0f) * dt * 1.2f;
-        const float wheel = overControls ? 0.0f : GetMouseWheelMove();
+        const float wheel = !insideView || overControls ? 0.0f : GetMouseWheelMove();
         zoom *= 1.0f + wheel * 0.10f;
         zoom = std::clamp(zoom, 0.45f, 8.0f);
 
         Camera2D cam{};
         cam.zoom = (static_cast<float>(std::min(sw, sh)) / 1000.0f) * zoom;
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !overControls && !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && insideView && !overControls && !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             const Vector2 delta = GetMouseDelta();
             pan.x -= delta.x / cam.zoom;
             pan.y -= delta.y / cam.zoom;
@@ -814,8 +824,8 @@ int main() {
         }
         BeginDrawing();
         ClearBackground(NIGHT_BG);
-        DrawTextureRec(canvas.texture, Rectangle{0, 0, static_cast<float>(canvasW), -static_cast<float>(canvasH)}, Vector2{0, 0}, WHITE);
-        DrawControls(controls, autoBloom);
+        DrawTextureRec(canvas.texture, Rectangle{0, 0, static_cast<float>(canvasW), -static_cast<float>(canvasH)}, origin, WHITE);
+        DrawControls(controls, autoBloom, sw, sh, origin);
         EndDrawing();
     }
 
@@ -824,3 +834,7 @@ int main() {
     CloseWindow();
     return 0;
 }
+
+#ifndef ROSE_GUI_SUBSYSTEM
+int main() { return RoseMain(); }
+#endif

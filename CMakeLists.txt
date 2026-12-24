@@ -22,7 +22,12 @@ if (NOT TARGET raylib)
     endif()
 endif()
 
-add_executable(RoseILoveYou main.cpp)
+if (WIN32)
+    add_executable(RoseILoveYou WIN32 main.cpp win_main.cpp)
+    target_compile_definitions(RoseILoveYou PRIVATE ROSE_GUI_SUBSYSTEM)
+else()
+    add_executable(RoseILoveYou main.cpp)
+endif()
 target_link_libraries(RoseILoveYou PRIVATE raylib)
 
 include(CTest)
