@@ -107,7 +107,7 @@ function leaf(sc,base,a0,length,halfW,bend,h,start,t,synchronized=false) {
   }
 }
 function build(sc,t) {
-  const bloom=progress(t,8,9), breath=1+.012*sin(t*1.3);
+  const bloom=progress(t,0,4), breath=1+.012*sin(t*1.3);
   const poly=[];
   for(let i=0;i<=30;i++) { const s=i/30,p=stemPoint(s,t); poly.push([p[0]+17-4*s,p[1]]); }
   for(let i=30;i>=0;i--) { const s=i/30,p=stemPoint(s,t); poly.push([p[0]-17+4*s,p[1]]); }
@@ -122,11 +122,11 @@ function build(sc,t) {
   const outer=272*(.4+.6*smooth(.18,.96,bloom))*breath;
   [45,67.5,90,112.5,135].forEach((deg,i)=>{
     const a=deg*Math.PI/180, l=outer*.55;
-    leaf(sc,[cos(a)*outer*.6,sin(a)*outer*.6],a,l,.17*l,deg<85?-.55:deg>95?.55:0,6,5+.15*i,t);
+    leaf(sc,[cos(a)*outer*.6,sin(a)*outer*.6],a,l,.17*l,deg<85?-.55:deg>95?.55:0,6,0,t,true);
   });
   const counts=[10,8,7,6,5,4], tips=[272,226,184,146,110,78], sizes=[6.9,6.7,6.4,6,5.6,5.2];
   for(let r=0;r<6;r++) {
-    const n=counts[r], delay=(1-r/5)*.18, open=smooth(delay,delay+.78,bloom);
+    const n=counts[r], open=smooth(0,.78,bloom);
     const Te=tips[r]*(.4+.6*open)*breath, b=.12*Te, span=Te-b;
     const hw=Math.min(1.22*Math.PI*(b+span*.62)/n,.62*Te)*(.62+.38*open), h=.9*sizes[r];
     for(let j=0;j<n;j++) {
@@ -140,19 +140,19 @@ function build(sc,t) {
       const poly=[], K=16;
       for(let q=0;q<=K;q++) poly.push(edge(.5-.5*cos(Math.PI*q/K),-1));
       for(let q=K-1;q>=1;q--) poly.push(edge(.5-.5*cos(Math.PI*q/K),1));
-      const start=6+1.25*r+.09*j, index=shape(sc,poly,progress(t,start,1)), rim=[];
+      const start=0, index=shape(sc,poly,progress(t,start,1.8)), rim=[];
       for(let q=2;q<=2*K-2;q++) {
         const first=q<=K;
         rim.push(edge(.5-.5*cos(Math.PI*(first?q:2*K-q)/K),first?-.9:.9));
       }
       const flip=sin(theta0)>0;
-      along(sc,en,rim,flip,h,colors.dark,index,start,1.2,t);
+      along(sc,en,rim,flip,h,colors.dark,index,start,1.6,t);
       for(let s=.2*span;s<.9*span;s+=1.25*h) {
         const u=s/span, half=hw*Math.pow(Math.max(0,sin(Math.PI*Math.pow(u,.75))),.55)*.9-1.1*h;
         if(half<=0) continue;
         const c=center(u), R=Math.max(1,Math.hypot(...c)), phi=Math.atan2(c[1],c[0]), arc=[];
         for(let q=0;q<=8;q++) { const a=phi+half*(q/4-1)/R; arc.push([R*cos(a),R*sin(a)]); }
-        along(sc,en,arc,flip,h,r%2===0?colors.deep:colors.light,index,start+.9*u,.3,t);
+        along(sc,en,arc,flip,h,r%2===0?colors.deep:colors.light,index,start,1.6,t);
       }
     }
   }
