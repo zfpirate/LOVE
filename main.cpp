@@ -47,8 +47,9 @@ constexpr Color NIGHT_BG = { 0, 0, 0, 255 };          // noir pur
 constexpr Color ROSE_DARK = { 150, 8, 62, 255 };     // bordures des petales
 constexpr Color ROSE_DEEP = { 214, 24, 98, 255 };
 constexpr Color ROSE_LIGHT = { 238, 84, 142, 255 };
-constexpr Color BLUE_DEEP = { 16, 52, 150, 255 };    // bordures des feuilles
-constexpr Color BLUE_LIGHT = { 40, 116, 205, 255 };
+constexpr Color GREEN_DEEP = { 23, 113, 54, 255 };    // bordures des feuilles
+constexpr Color GREEN_LIGHT = { 67, 193, 99, 255 };
+constexpr Color BACKGROUND_BLUE = { 40, 116, 205, 255 };
 
 // -----------------------------------------------------------------------------
 // Outils
@@ -387,7 +388,7 @@ static void BuildStem(Scene& sc, const Phrase& ja, float t) {
             const Vector2 p = StemPoint(s, t);
             line.push_back({ p.x + col * 0.72f * StemHalfW(s), p.y });
         }
-        TextAlong(sc, ja, line, false, 7.0f, col == 0 ? BLUE_LIGHT : BLUE_DEEP, true, idx, 0.0f, 1.6f);
+        TextAlong(sc, ja, line, false, 7.0f, col == 0 ? GREEN_LIGHT : GREEN_DEEP, true, idx, 0.0f, 1.6f);
     }
 }
 
@@ -425,7 +426,7 @@ static void BuildLeaf(Scene& sc, const Phrase& ja, Vector2 base, float a0, float
     for (float v : { -0.90f, 0.90f }) {
         std::vector<Vector2> line;
         for (int i = 1; i < N; ++i) line.push_back(side(i, v * width(i)));
-        TextAlong(sc, ja, line, flip, h, BLUE_DEEP, true, idx, start, spread);
+        TextAlong(sc, ja, line, flip, h, GREEN_DEEP, true, idx, start, spread);
     }
     // L'interieur : des lignes qui suivent la courbure de la feuille.
     const float rowSp = 1.25f * h;
@@ -434,7 +435,7 @@ static void BuildLeaf(Scene& sc, const Phrase& ja, Vector2 base, float a0, float
         std::vector<Vector2> line;
         for (int i = 0; i <= N; ++i)
             if (width(i) * 0.90f - 1.1f * h >= std::fabs(r * rowSp)) line.push_back(side(i, r * rowSp));
-        TextAlong(sc, ja, line, flip, h, BLUE_LIGHT, true, idx, start + (synchronized ? 0.0f : 0.3f), spread);
+        TextAlong(sc, ja, line, flip, h, GREEN_LIGHT, true, idx, start + (synchronized ? 0.0f : 0.3f), spread);
     }
 }
 
@@ -524,7 +525,7 @@ static void BuildBackground(Scene& sc, const Phrases& ph, float t) {
     for (float R = 315.0f; R < 900.0f; R += 34.0f, ++ring) {
         const bool japanese = (ring % 2) == 1;
         const Phrase& p = japanese ? ph.ja : ph.en;
-        const Color c = Alpha(japanese ? BLUE_LIGHT : ROSE_LIGHT, 0.45f);
+        const Color c = Alpha(japanese ? BACKGROUND_BLUE : ROSE_LIGHT, 0.45f);
         const float turn = t * 0.012f * (japanese ? -1.0f : 1.0f);   // les cercles tournent
         constexpr int ARCS = 12;
         for (int a = 0; a < ARCS; ++a) {
@@ -676,7 +677,7 @@ static void DrawControls(const std::array<Control, 5>& controls, bool autoBloom,
 
 int RoseMain() {
     SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
-    InitWindow(SCREEN_W, SCREEN_H, "Rose 2D - I LOVE YOU / Aishiteru");
+    InitWindow(SCREEN_W, SCREEN_H, "Rose 2D verte - I LOVE YOU / Aishiteru");
     if (!IsWindowReady()) return 1;
     // Use the display's native pixels without changing its video mode.
     ToggleBorderlessWindowed();

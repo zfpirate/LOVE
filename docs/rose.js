@@ -32,7 +32,7 @@ function phrase(glyphs) {
 }
 const en = phrase(Array.from('I LOVE YOU', c=>({adv:latin[c][0],strokes:latin[c][1]})));
 const ja = phrase(['AI','SHI','TE','RU'].map(k=>({...japaneseGlyphs[k]})));
-const colors = {dark:'#700528', deep:'#a81148', light:'#d33b70', blue:'#103496', bright:'#2874cd', bg:'#100b12'};
+const colors = {dark:'#700528', deep:'#a81148', light:'#d33b70', blue:'#177136', bright:'#43c163', backgroundBlue:'#2874cd', bg:'#100b12'};
 function path(points) {
   const len=[0];
   for(let i=1;i<points.length;i++) len.push(len[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
@@ -222,7 +222,7 @@ function prepareBackground() {
         line.push([R*cos(ang),R*sin(ang)]);
       }
       along(sc,japanese?ja:en,line,sin(TAU*(a+.5)/12)>0,10,
-        japanese?colors.bright:colors.light,-1,0,0,20);
+        japanese?colors.backgroundBlue:colors.light,-1,0,0,20);
     }
     backgroundRings.push({batches:compileWords(sc),direction:japanese?-1:1,start:.15*ring});
   }
