@@ -4,11 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#100b12">
-    <meta
-      name="description"
-      content="Une rose animée dessinée avec les mots I LOVE YOU. Découvrez l'expérience interactive Rose I Love You."
-    >
-    <title>Rose I Love You — une fleur faite de mots</title>
+    <meta name="description" content="Une rose animée, dessinée en traits avec I LOVE YOU et AISHITERU.">
+    <title>Rose I Love You</title>
     <link rel="canonical" href="https://zfpirate.github.io/LOVE/">
     <link rel="stylesheet" href="styles.css">
     <script src="rose.js" defer></script>
@@ -16,60 +13,28 @@
   <body>
     <div class="page-shell">
       <header class="topbar">
-        <a class="brand" href="./" aria-label="Rose I Love You, accueil">
-          <span class="brand-mark" aria-hidden="true">✳</span>
-          <span>atelier <strong>rose</strong></span>
-        </a>
-        <a class="github-link" href="https://github.com/zfpirate/LOVE">
-          <span>Projet open source</span>
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M12 .9a11.1 11.1 0 0 0-3.5 21.6c.6.1.8-.2.8-.6v-2.1c-3.1.7-3.8-1.3-3.8-1.3-.5-1.3-1.2-1.6-1.2-1.6-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 .1.5 2.2 3.9 1.5.1-.8.4-1.3.7-1.6-2.5-.3-5.1-1.2-5.1-5.5 0-1.2.4-2.1 1.2-2.9-.1-.3-.5-1.4.1-2.9 0 0 1-.3 3.1 1.1a10.7 10.7 0 0 1 5.6 0c2.1-1.4 3.1-1.1 3.1-1.1.6 1.5.2 2.6.1 2.9.8.8 1.2 1.7 1.2 2.9 0 4.3-2.6 5.2-5.1 5.5.4.3.8 1 .8 2v3c0 .4.2.7.8.6A11.1 11.1 0 0 0 12 .9Z"/>
-          </svg>
-        </a>
+        <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">✳</span> atelier <strong>rose</strong></a>
+        <a class="github-link" href="https://github.com/zfpirate/LOVE">Projet open source ↗</a>
       </header>
-
       <main class="hero">
         <section class="intro" aria-labelledby="page-title">
-          <p class="eyebrow"><span></span> UN PETIT MOT, UNE GRANDE FLEUR</p>
+          <p class="eyebrow"><span></span> UNE FLEUR FAITE DE MOTS</p>
           <h1 id="page-title">Les mots<br>font <em>éclore</em><span class="period">.</span></h1>
-          <p class="description">
-            Une rose qui s'ouvre doucement, pétale après pétale.
-            Regardez de plus près&nbsp;: elle est entièrement dessinée avec
-            les mots <strong>« I LOVE YOU ».</strong>
-          </p>
-
+          <p class="description">La rose se dessine trait par trait avec <strong>« I LOVE YOU »</strong>. Sa tige et ses feuilles portent le mot japonais <strong>« AISHITERU »</strong>.</p>
           <div class="actions">
-            <button class="play-button" id="replay" type="button">
-              <svg aria-hidden="true" viewBox="0 0 20 20">
-                <path d="M10 3.2a6.8 6.8 0 1 1-6.2 4M3.3 2.8v4.6h4.6M10 6v4l2.8 1.7"/>
-              </svg>
-              <span>Revoir l'éclosion</span>
-            </button>
-            <a class="release-link" href="https://github.com/zfpirate/LOVE/releases/latest">
-              Télécharger pour Windows <span aria-hidden="true">↗</span>
-            </a>
+            <button class="play-button" id="replay" type="button">Revoir l’éclosion</button>
+            <button class="play-button" id="pause" type="button">Pause</button>
+            <a class="release-link" href="https://github.com/zfpirate/LOVE/releases/latest">Télécharger pour Windows ↗</a>
           </div>
-
-          <div class="caption">
-            <span class="caption-line"></span>
-            <p>Un geste numérique, fait avec le cœur.</p>
-          </div>
+          <p class="caption">Faites glisser la rose pour la déplacer. Utilisez la molette pour zoomer.</p>
         </section>
-
-        <section class="flower-scene" aria-label="Animation d'une rose qui s'ouvre">
-          <div class="scene-glow" aria-hidden="true"></div>
-          <canvas id="rose" role="img" aria-label="Une rose rose animée, dessinée avec les mots I LOVE YOU"></canvas>
-          <div class="scene-note" aria-hidden="true">
-            <span class="note-dot"></span>
-            <span>fait de mots, tout simplement</span>
-          </div>
+        <section class="flower-scene" aria-label="Animation de la rose">
+          <canvas id="rose" role="img" aria-label="Rose animée composée des traits des mots I LOVE YOU et AISHITERU"></canvas>
         </section>
       </main>
-
       <footer class="footer">
         <span>Rose I Love You</span>
-        <span class="footer-center">Une rose, mille façons de le dire.</span>
-        <a href="https://github.com/zfpirate/LOVE">Créé avec amour <span aria-hidden="true">♡</span></a>
+        <span>Tracés japonais issus de <a href="https://kanjivg.tagaini.net/">KanjiVG</a>, © Ulrich Apel, <a href="https://creativecommons.org/licenses/by-sa/3.0/">CC BY-SA 3.0</a></span>
       </footer>
     </div>
   </body>
