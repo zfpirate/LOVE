@@ -32,6 +32,8 @@ constexpr float GOLDEN_ANGLE = 2.39996323f;
 constexpr float STEM_TOP_Y = 120.0f;
 constexpr float STEM_BOTTOM_Y = 560.0f;
 constexpr float HEAD_SCREEN_Y = 0.36f;   // position verticale de la tete (fraction de l'ecran)
+constexpr float FLOWER_START = 2.2f;
+constexpr float FLOWER_OPEN_DURATION = 7.0f;
 
 constexpr int RINGS = 6;
 constexpr std::array<int, RINGS> RING_COUNT = { 10, 8, 7, 6, 5, 4 };
@@ -449,7 +451,6 @@ static void BuildHead(Scene& sc, const Phrase& en, float bloom, float t, float b
     constexpr int K = 16;
     for (int ring = 0; ring < RINGS; ++ring) {
         const int n = RING_COUNT[ring];
-        const float f = static_cast<float>(ring) / static_cast<float>(RINGS - 1);
         const float open = SmoothStep(0.0f, 0.78f, bloom);
         const float Te = RING_TIP[ring] * (0.40f + 0.60f * open) * breath;
         const float b = 0.12f * Te;
@@ -483,8 +484,8 @@ static void BuildHead(Scene& sc, const Phrase& en, float bloom, float t, float b
                 poly.push_back(edgePoint(0.5f - 0.5f * std::cos(PI_F * q / K), -1.0f));
             for (int q = K - 1; q >= 1; --q)
                 poly.push_back(edgePoint(0.5f - 0.5f * std::cos(PI_F * q / K), 1.0f));
-            const float start = 0.0f;
-            const int idx = AddShape(sc, std::move(poly), Progress(start, 1.8f));
+            const float start = FLOWER_START;
+            const int idx = AddShape(sc, std::move(poly), Progress(start, 5.5f));
 
             // La bordure : du texte qui fait le tour du petale.
             std::vector<Vector2> rim;
@@ -493,7 +494,7 @@ static void BuildHead(Scene& sc, const Phrase& en, float bloom, float t, float b
                 const float u = 0.5f - 0.5f * std::cos(PI_F * (first ? q : 2 * K - q) / K);
                 rim.push_back(edgePoint(u, first ? -0.90f : 0.90f));
             }
-            TextAlong(sc, en, rim, std::sin(theta0) > 0.0f, h, ROSE_DARK, false, idx, start, 1.6f);
+            TextAlong(sc, en, rim, std::sin(theta0) > 0.0f, h, ROSE_DARK, false, idx, start, 5.5f);
 
             // L'interieur : des arcs courbes autour du coeur.
             const bool flip = std::sin(theta0) > 0.0f;
@@ -509,7 +510,7 @@ static void BuildHead(Scene& sc, const Phrase& en, float bloom, float t, float b
                     const float a = phi + half * (q / 4.0f - 1.0f) / R;
                     arc.push_back({ R * std::cos(a), R * std::sin(a) });
                 }
-                TextAlong(sc, en, arc, flip, h, inner, false, idx, start, 1.6f);
+                TextAlong(sc, en, arc, flip, h, inner, false, idx, start, 5.5f);
             }
         }
     }
@@ -571,7 +572,7 @@ static void BuildScene(Scene& sc, const Phrases& ph, float bloom, float t) {
         const float bend = (SEPAL_DEG[i] < 85.0f) ? -0.55f : (SEPAL_DEG[i] > 95.0f ? 0.55f : 0.0f);
         const float len = outer * 0.55f;
         const Vector2 base = { std::cos(a) * outer * 0.60f, std::sin(a) * outer * 0.60f };
-        BuildLeaf(sc, ph.ja, base, a, len, 0.17f * len, bend, 6.0f, 0.0f, true);
+        BuildLeaf(sc, ph.ja, base, a, len, 0.17f * len, bend, 6.0f, FLOWER_START, true);
     }
 
     BuildHead(sc, ph.en, bloom, t, breath);
@@ -760,7 +761,7 @@ int RoseMain() {
             constexpr float ANIMATION_SPEED = 1.35f;
             elapsed += dt * ANIMATION_SPEED;
             g_time += dt * ANIMATION_SPEED * (IsKeyDown(KEY_RIGHT) ? 5.0f : 1.0f);
-            if (autoBloom) bloom = Progress(0.0f, 4.0f);
+            if (autoBloom) bloom = Progress(FLOWER_START, FLOWER_OPEN_DURATION);
             else {
                 const float speed = dt * 0.20f * ANIMATION_SPEED;
                 if (bloom < bloomTarget) bloom = std::min(bloomTarget, bloom + speed);
