@@ -239,7 +239,7 @@ function drawBackground(t) {
   }
 }
 
-let time=0, last=0, frame=0, paused=false, zoom=1, panX=0, panY=0;
+let time=0, last=0, frame=0, paused=reduced.matches, zoom=1, panX=0, panY=0;
 let viewWidth=0, viewHeight=0, ratio=1;
 const stars=Array.from({length:110},(_,i)=>[((i+1)*.6180339)%1,((i+1)*.7548777)%1]);
 function resize() {
@@ -283,8 +283,9 @@ function render() {
 }
 function tick(timestamp) {
   frame=0;
-  if(paused || reduced.matches) return;
-  if(!last || timestamp-last>=40) {
+  if(paused) return;
+  // Limit the expensive geometry calculation while keeping input available.
+  if(!last || timestamp-last>=66) {
     if(last) time+=Math.min((timestamp-last)/1000,.25)*1.35;
     last=timestamp; render();
   }
@@ -293,17 +294,16 @@ function tick(timestamp) {
 function schedule() {
   if(frame) cancelAnimationFrame(frame);
   frame=0; last=0;
-  if(reduced.matches) { time=20; render(); }
-  else if(!paused) frame=requestAnimationFrame(tick);
+  if(!paused) frame=requestAnimationFrame(tick);
 }
 function replay() {
   time=0; paused=false; zoom=1; panX=0; panY=0;
+  pauseButton.textContent='Pause';
   render(); schedule();
 }
 document.querySelector('#replay').addEventListener('click',replay);
 const pauseButton=document.querySelector('#pause');
 function togglePause() {
-  if(reduced.matches) return;
   paused=!paused;
   pauseButton.textContent=paused?'Reprendre':'Pause';
   schedule();
@@ -318,12 +318,12 @@ canvas.addEventListener('pointermove',e=>{
   if(!drag) return;
   const scale=Math.min(viewWidth,viewHeight)/1000*zoom;
   panX+=(e.clientX-drag[0])/scale; panY+=(e.clientY-drag[1])/scale;
-  drag=[e.clientX,e.clientY]; if(paused || reduced.matches) render();
+  drag=[e.clientX,e.clientY]; if(paused) render();
 });
 for(const name of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(name,()=>{drag=null;});
 canvas.addEventListener('wheel',e=>{
   e.preventDefault(); zoom=Math.max(.45,Math.min(8,zoom*Math.exp(-e.deltaY*.001)));
-  if(paused || reduced.matches) render();
+  if(paused) render();
 },{passive:false});
 window.addEventListener('keydown',e=>{
   if(e.target instanceof HTMLElement && ['BUTTON','A','INPUT'].includes(e.target.tagName)) return;
@@ -331,9 +331,12 @@ window.addEventListener('keydown',e=>{
   if(e.key.toLowerCase()==='r') replay();
 });
 reduced.addEventListener('change',()=>{
-  pauseButton.disabled=reduced.matches;
+  paused=reduced.matches;
+  if(paused) time=20;
+  pauseButton.textContent=paused?'Reprendre':'Pause';
+  render();
   schedule();
 });
-pauseButton.disabled=reduced.matches;
+if(paused) { time=20; pauseButton.textContent='Reprendre'; }
 window.addEventListener('resize',resize);
 resize(); schedule();

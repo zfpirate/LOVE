@@ -25,6 +25,18 @@ endif()
 add_executable(RoseILoveYou main.cpp)
 target_link_libraries(RoseILoveYou PRIVATE raylib)
 
+include(CTest)
+if (BUILD_TESTING)
+    add_executable(animation_test tests/animation_test.cpp)
+    target_link_libraries(animation_test PRIVATE raylib)
+    add_test(NAME animation_geometry COMMAND animation_test)
+    if (WIN32 AND DEFINED RAYLIB_ROOT AND EXISTS "${RAYLIB_ROOT}/lib/raylib.dll")
+        add_custom_command(TARGET animation_test POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${RAYLIB_ROOT}/lib/raylib.dll" "$<TARGET_FILE_DIR:animation_test>")
+    endif()
+endif()
+
 if (WIN32)
     target_link_libraries(RoseILoveYou PRIVATE winmm)
     if (DEFINED RAYLIB_ROOT AND EXISTS "${RAYLIB_ROOT}/lib/raylib.dll")

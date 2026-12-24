@@ -1,0 +1,24 @@
+Rose I Love You - version corrigee
+
+Windows
+Gardez RoseILoveYou.exe et raylib.dll dans le meme dossier, puis lancez
+RoseILoveYou.exe. Les boutons en bas permettent de mettre en pause,
+rejouer, ouvrir et fermer la rose. Auto reprend l'eclosion automatique.
+Fleche droite accelere l'animation. Glissez pour deplacer la vue et
+utilisez la molette pour zoomer. Espace et R permettent aussi la pause
+et le redemarrage.
+
+Version web
+Ouvrez docs/index.html dans un navigateur. Les boutons permettent de
+rejouer et de mettre en pause. Si la reduction des animations est active,
+la rose s'affiche d'abord immobile. Reprendre ou Revoir l'eclosion lance
+explicitement l'animation.
+
+Compilation
+Avec CMake et Visual Studio 2022 Build Tools (C++), executez depuis ce dossier
+  cmake -S . -B build -A x64
+  cmake --build build --config Release
+  ctest --test-dir build -C Release --output-on-failure
+
+Les calculs de tracage sont executes sur un fil de travail pour laisser
+la boucle des commandes disponible pendant le dessin.

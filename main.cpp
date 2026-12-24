@@ -1,8 +1,11 @@
 #include "raylib.h"
+#include "rlgl.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <chrono>
+#include <future>
 #include <vector>
 
 // =============================================================================
@@ -66,7 +69,7 @@ static Color Alpha(Color c, float k) {
 //   6-15 : les petales, couche par couche              8-17 : la rose s'ouvre
 //   apres 16 : coeur, onde de lumiere et petales qui tombent
 // -----------------------------------------------------------------------------
-static float g_time = 0.0f;   // temps de l'animation
+static thread_local float g_time = 0.0f;   // temps de l'animation
 
 static float Progress(float start, float duration) {
     return std::clamp((g_time - start) / duration, 0.0f, 1.0f);
@@ -193,17 +196,10 @@ static Phrases MakePhrases() {
     return p;
 }
 
-// Epaisseur du trait : 1 pixel (DrawLineV) tant que la camera n'est pas zoomee,
-// ensuite un vrai trait epais (DrawLineEx).
-struct Pen {
-    bool thin = true;
-    float thick = 1.25f;
-};
-static Pen g_pen;
-
+struct Segment { Vector2 a, b; Color color; };
+static thread_local std::vector<Segment>* segmentSink = nullptr;
 static void Seg(Vector2 a, Vector2 b, Color c) {
-    if (g_pen.thin) DrawLineV(a, b, c);
-    else DrawLineEx(a, b, g_pen.thick, c);
+    if (segmentSink) segmentSink->push_back({a, b, c});
 }
 
 // -----------------------------------------------------------------------------
@@ -604,8 +600,78 @@ static void DrawDot(Vector2 p, float r, Color c) {
     DrawCircleSector(p, r, 0.0f, 360.0f, 12, c);
 }
 
+struct FrameGeometry {
+    std::vector<Segment> segments;
+    std::vector<Vector2> tips;
+};
+
+static FrameGeometry CompileFrame(const Phrases& phrases, float time, float bloom, float elapsed) {
+    g_time = time;
+    FrameGeometry frame;
+    Scene scene;
+    scene.shapes.reserve(128);
+    scene.words.reserve(5000);
+    frame.segments.reserve(150000);
+    segmentSink = &frame.segments;
+    BuildScene(scene, phrases, bloom, elapsed);
+    for (const Word& w : scene.words) {
+        if (w.reveal > 0.0f) DrawWord(scene, w.japanese ? phrases.ja : phrases.en, w, frame.tips);
+    }
+    segmentSink = nullptr;
+    return frame;
+}
+
+static void DrawGeometry(const FrameGeometry& frame, bool thin) {
+    rlBegin(thin ? RL_LINES : RL_QUADS);
+    for (const Segment& s : frame.segments) {
+        rlColor4ub(s.color.r, s.color.g, s.color.b, s.color.a);
+        if (thin) {
+            rlVertex2f(s.a.x, s.a.y); rlVertex2f(s.b.x, s.b.y);
+        } else {
+            const float dx = s.b.x-s.a.x, dy = s.b.y-s.a.y;
+            const float length = std::max(0.0001f, std::hypot(dx, dy));
+            const float nx = -dy/length*0.625f, ny = dx/length*0.625f;
+            rlVertex2f(s.a.x+nx, s.a.y+ny); rlVertex2f(s.b.x+nx, s.b.y+ny);
+            rlVertex2f(s.b.x-nx, s.b.y-ny); rlVertex2f(s.a.x-nx, s.a.y-ny);
+        }
+    }
+    rlEnd();
+    for (const Vector2& p : frame.tips) DrawDot(p, 1.6f, ROSE_DARK);
+}
+
+enum class Action { Pause, Replay, Open, Close, Auto };
+struct Control { Rectangle bounds; const char* label; Action action; };
+
+static std::array<Control, 5> Controls(int width, int height, bool paused) {
+    const float margin = 10.0f;
+    const float gap = 6.0f;
+    const float w = std::max(40.0f, (width - 2 * margin - 4 * gap) / 5.0f);
+    const float y = static_cast<float>(height) - 48.0f;
+    return {{
+        {{margin, y, w, 36}, paused ? "Reprendre" : "Pause", Action::Pause},
+        {{margin + (w+gap), y, w, 36}, "Rejouer", Action::Replay},
+        {{margin + 2*(w+gap), y, w, 36}, "Ouvrir", Action::Open},
+        {{margin + 3*(w+gap), y, w, 36}, "Fermer", Action::Close},
+        {{margin + 4*(w+gap), y, w, 36}, "Auto", Action::Auto}
+    }};
+}
+
+static void DrawControls(const std::array<Control, 5>& controls, bool autoBloom) {
+    const Vector2 mouse = GetMousePosition();
+    DrawRectangle(0, GetScreenHeight()-60, GetScreenWidth(), 60, Color{24, 13, 23, 245});
+    for (const Control& c : controls) {
+        const bool hover = CheckCollisionPointRec(mouse, c.bounds);
+        const bool active = c.action == Action::Auto && autoBloom;
+        DrawRectangleRounded(c.bounds, 0.22f, 8, hover || active ? Color{115, 39, 67, 255} : Color{61, 25, 43, 255});
+        const int font = std::clamp(static_cast<int>(c.bounds.width / 7.5f), 10, 18);
+        const int tw = MeasureText(c.label, font);
+        DrawText(c.label, static_cast<int>(c.bounds.x + (c.bounds.width-tw)/2),
+                 static_cast<int>(c.bounds.y + (c.bounds.height-font)/2), font, RAYWHITE);
+    }
+}
+
 int main() {
-    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
+    SetConfigFlags(FLAG_WINDOW_RESIZABLE | FLAG_VSYNC_HINT);
     InitWindow(SCREEN_W, SCREEN_H, "Rose 2D - I LOVE YOU / Aishiteru");
     if (!IsWindowReady()) return 1;
     SetTargetFPS(60);
@@ -630,22 +696,56 @@ int main() {
     }
     bool autoBloom = true;
     bool paused = false;
-    Scene scene;
-    scene.shapes.reserve(128);
-    scene.words.reserve(5000);
+    FrameGeometry geometry;
+    std::future<FrameGeometry> pending;
+    SetWindowMinSize(400, 400);
+    RenderTexture2D canvas{};
+    int canvasW = 0, canvasH = 0;
+    bool redraw = true;
+    bool compileNeeded = true;
+    bool previousPaused = false;
 
     while (!WindowShouldClose()) {
         const float dt = GetFrameTime();
-        if (IsKeyPressed(KEY_SPACE)) paused = !paused;
-        if (IsKeyPressed(KEY_O)) { autoBloom = false; bloomTarget = 1.0f; }
-        if (IsKeyPressed(KEY_F)) { autoBloom = false; bloomTarget = 0.0f; }
-        if (IsKeyPressed(KEY_A)) { autoBloom = true; bloomTarget = 1.0f; }
-        if (IsKeyPressed(KEY_R)) {
+        bool keyPause = false, keyReplay = false, keyOpen = false, keyClose = false, keyAuto = false, keyShot = false;
+        for (int key = GetKeyPressed(); key != 0; key = GetKeyPressed()) {
+            keyPause |= key == KEY_SPACE; keyReplay |= key == KEY_R;
+            keyOpen |= key == KEY_O; keyClose |= key == KEY_F;
+            keyAuto |= key == KEY_A; keyShot |= key == KEY_S;
+        }
+        const int sw = GetScreenWidth();
+        const int sh = GetScreenHeight();
+        const auto controls = Controls(sw, sh, paused);
+        const Vector2 mouse = GetMousePosition();
+        bool overControls = mouse.y >= sh - 60;
+        bool changed = false;
+        if (IsMouseButtonPressed(MOUSE_BUTTON_LEFT) && overControls) {
+            for (const Control& c : controls) {
+                if (!CheckCollisionPointRec(mouse, c.bounds)) continue;
+                changed = true;
+                switch (c.action) {
+                case Action::Pause: paused = !paused; break;
+                case Action::Replay:
+                    elapsed = g_time = bloom = 0.0f; bloomTarget = 1.0f;
+                    zoom = 1.0f; pan = {0, 0}; autoBloom = true; paused = false; break;
+                case Action::Open: case Action::Close:
+                    autoBloom = false; paused = false; g_time = std::max(g_time, 17.0f);
+                    bloomTarget = c.action == Action::Open ? 1.0f : 0.0f; break;
+                case Action::Auto: autoBloom = true; paused = false; break;
+                }
+                break;
+            }
+        }
+        if (keyPause) paused = !paused;
+        if (keyOpen) { autoBloom = false; paused = false; g_time = std::max(g_time, 17.0f); bloomTarget = 1.0f; }
+        if (keyClose) { autoBloom = false; paused = false; g_time = std::max(g_time, 17.0f); bloomTarget = 0.0f; }
+        if (keyAuto) { autoBloom = true; paused = false; bloomTarget = 1.0f; }
+        if (keyReplay) {
             elapsed = 0.0f; g_time = 0.0f; bloom = 0.0f; bloomTarget = 1.0f;
             zoom = 1.0f; pan = { 0.0f, 0.0f };
             autoBloom = true; paused = false;
         }
-        if (IsKeyPressed(KEY_S)) TakeScreenshot("rose2d.png");
+        if (keyShot) TakeScreenshot("rose2d.png");
 
         if (!paused) {
             constexpr float ANIMATION_SPEED = 1.35f;
@@ -659,30 +759,45 @@ int main() {
             }
         }
 
-        const int sw = GetScreenWidth();
-        const int sh = GetScreenHeight();
-
         const bool zoomIn = IsKeyDown(KEY_EQUAL) || IsKeyDown(KEY_KP_ADD);
         const bool zoomOut = IsKeyDown(KEY_MINUS) || IsKeyDown(KEY_KP_SUBTRACT);
         if (zoomIn != zoomOut) zoom *= 1.0f + (zoomIn ? 1.0f : -1.0f) * dt * 1.2f;
-        zoom *= 1.0f + GetMouseWheelMove() * 0.10f;
+        const float wheel = overControls ? 0.0f : GetMouseWheelMove();
+        zoom *= 1.0f + wheel * 0.10f;
         zoom = std::clamp(zoom, 0.45f, 8.0f);
 
         Camera2D cam{};
         cam.zoom = (static_cast<float>(std::min(sw, sh)) / 1000.0f) * zoom;
-        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        if (IsMouseButtonDown(MOUSE_BUTTON_LEFT) && !overControls && !IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             const Vector2 delta = GetMouseDelta();
             pan.x -= delta.x / cam.zoom;
             pan.y -= delta.y / cam.zoom;
         }
         cam.offset = { sw * 0.5f, sh * HEAD_SCREEN_Y };
         cam.target = pan;
-        g_pen.thin = cam.zoom <= 1.04f;
-        g_pen.thick = 1.25f;
-
-        BuildScene(scene, phrases, bloom, elapsed);
-
-        BeginDrawing();
+        if (canvasW != sw || canvasH != sh) {
+            if (canvas.id != 0) UnloadRenderTexture(canvas);
+            canvas = LoadRenderTexture(sw, sh);
+            canvasW = sw; canvasH = sh; changed = true;
+        }
+        if (pending.valid() && pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            geometry = pending.get();
+            redraw = true;
+        }
+        if (changed || paused != previousPaused || keyReplay || keyOpen || keyClose || keyAuto) compileNeeded = true;
+        previousPaused = paused;
+        if (!pending.valid() && (!paused || compileNeeded)) {
+            const float timeSnapshot = g_time, bloomSnapshot = bloom, elapsedSnapshot = elapsed;
+            pending = std::async(std::launch::async, [&phrases, timeSnapshot, bloomSnapshot, elapsedSnapshot] {
+                return CompileFrame(phrases, timeSnapshot, bloomSnapshot, elapsedSnapshot);
+            });
+            compileNeeded = false;
+        }
+        if (changed || IsMouseButtonDown(MOUSE_BUTTON_LEFT) || wheel != 0.0f ||
+            zoomIn || zoomOut || IsWindowResized()) redraw = true;
+        if (redraw && canvas.id != 0) {
+        redraw = false;
+        BeginTextureMode(canvas);
         ClearBackground(NIGHT_BG);
         for (size_t i = 0; i < stars.size(); ++i) {
             const float twinkle = 0.60f + 0.40f * (0.5f + 0.5f * std::sin(elapsed * 2.0f + i * 2.4f));
@@ -692,17 +807,20 @@ int main() {
 
         BeginMode2D(cam);
 
-        std::vector<Vector2> tips;
-        for (const Word& w : scene.words) {
-            if (w.reveal <= 0.0f) continue;
-            DrawWord(scene, w.japanese ? phrases.ja : phrases.en, w, tips);
-        }
-        for (const Vector2& p : tips) DrawDot(p, 1.6f, ROSE_DARK);   // pointes des stylos
+        DrawGeometry(geometry, cam.zoom <= 1.04f);
 
         EndMode2D();
+        EndTextureMode();
+        }
+        BeginDrawing();
+        ClearBackground(NIGHT_BG);
+        DrawTextureRec(canvas.texture, Rectangle{0, 0, static_cast<float>(canvasW), -static_cast<float>(canvasH)}, Vector2{0, 0}, WHITE);
+        DrawControls(controls, autoBloom);
         EndDrawing();
     }
 
+    if (pending.valid()) pending.wait();
+    if (canvas.id != 0) UnloadRenderTexture(canvas);
     CloseWindow();
     return 0;
 }
