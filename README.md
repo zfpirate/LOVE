@@ -52,6 +52,18 @@ L'exécutable sera normalement dans :
 build/Release/RoseILoveYou.exe
 ```
 
+### Exécutable Windows autonome
+
+Le téléchargement du site fournit un exécutable x64 qui contient raylib et
+le runtime C++. Pour le reconstruire avec Visual Studio 2022 et CMake :
+
+```powershell
+cmake -S . -B build-standalone -A x64 -DROSE_STANDALONE=ON -DBUILD_TESTING=OFF
+cmake --build build-standalone --config Release
+```
+
+Cette configuration récupère les sources de raylib 6.2 à la première compilation.
+
 ### Commandes de la version native
 
 - `SPACE` : pause/reprise de l'ouverture de la rose
