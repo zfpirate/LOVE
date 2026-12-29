@@ -346,15 +346,6 @@ reduced.addEventListener('change',()=>{
   render();
   schedule();
 });
-document.querySelector('#palette').addEventListener('change',e=>{
-  Object.assign(colors,palettes[Number(e.target.value)] || palettes[2]);
-  backgroundRings.length=0;
-  render();
-});
-document.querySelector('#style').addEventListener('change',e=>{
-  animationStyle=Number(e.target.value);
-  replay();
-});
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden) schedule();
 });
