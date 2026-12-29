@@ -50,6 +50,16 @@ constexpr Color ROSE_LIGHT = { 238, 84, 142, 255 };
 constexpr Color GREEN_DEEP = { 23, 113, 54, 255 };    // bordures des feuilles
 constexpr Color GREEN_LIGHT = { 67, 193, 99, 255 };
 constexpr Color BACKGROUND_BLUE = { 40, 116, 205, 255 };
+struct Palette { Color stemDark, stemLight, background; };
+constexpr std::array<Palette, 3> PALETTES = {{
+    {{16, 52, 150, 255}, {40, 116, 205, 255}, {40, 116, 205, 255}},
+    {{23, 113, 54, 255}, {67, 193, 99, 255}, {67, 193, 99, 255}},
+    {GREEN_DEEP, GREEN_LIGHT, BACKGROUND_BLUE}
+}};
+static thread_local Palette activePalette = PALETTES[2];
+static thread_local int activeStyle = 0;
+static float FlowerStart(int style) { return style == 1 ? 0.0f : FLOWER_START; }
+static float FlowerDuration(int style) { return style == 1 ? 4.0f : FLOWER_OPEN_DURATION; }
 
 // -----------------------------------------------------------------------------
 // Outils
@@ -388,7 +398,7 @@ static void BuildStem(Scene& sc, const Phrase& ja, float t) {
             const Vector2 p = StemPoint(s, t);
             line.push_back({ p.x + col * 0.72f * StemHalfW(s), p.y });
         }
-        TextAlong(sc, ja, line, false, 7.0f, col == 0 ? GREEN_LIGHT : GREEN_DEEP, true, idx, 0.0f, 1.6f);
+        TextAlong(sc, ja, line, false, 7.0f, col == 0 ? activePalette.stemLight : activePalette.stemDark, true, idx, 0.0f, 1.6f);
     }
 }
 
@@ -426,7 +436,7 @@ static void BuildLeaf(Scene& sc, const Phrase& ja, Vector2 base, float a0, float
     for (float v : { -0.90f, 0.90f }) {
         std::vector<Vector2> line;
         for (int i = 1; i < N; ++i) line.push_back(side(i, v * width(i)));
-        TextAlong(sc, ja, line, flip, h, GREEN_DEEP, true, idx, start, spread);
+        TextAlong(sc, ja, line, flip, h, activePalette.stemDark, true, idx, start, spread);
     }
     // L'interieur : des lignes qui suivent la courbure de la feuille.
     const float rowSp = 1.25f * h;
@@ -435,7 +445,7 @@ static void BuildLeaf(Scene& sc, const Phrase& ja, Vector2 base, float a0, float
         std::vector<Vector2> line;
         for (int i = 0; i <= N; ++i)
             if (width(i) * 0.90f - 1.1f * h >= std::fabs(r * rowSp)) line.push_back(side(i, r * rowSp));
-        TextAlong(sc, ja, line, flip, h, GREEN_LIGHT, true, idx, start + (synchronized ? 0.0f : 0.3f), spread);
+        TextAlong(sc, ja, line, flip, h, activePalette.stemLight, true, idx, start + (synchronized ? 0.0f : 0.3f), spread);
     }
 }
 
@@ -485,7 +495,7 @@ static void BuildHead(Scene& sc, const Phrase& en, float bloom, float t, float b
                 poly.push_back(edgePoint(0.5f - 0.5f * std::cos(PI_F * q / K), -1.0f));
             for (int q = K - 1; q >= 1; --q)
                 poly.push_back(edgePoint(0.5f - 0.5f * std::cos(PI_F * q / K), 1.0f));
-            const float start = FLOWER_START;
+            const float start = FlowerStart(activeStyle) + (activeStyle == 2 ? 1.25f * ring + 0.09f * j : 0.0f);
             const int idx = AddShape(sc, std::move(poly), Progress(start, 5.5f));
 
             // La bordure : du texte qui fait le tour du petale.
@@ -525,7 +535,7 @@ static void BuildBackground(Scene& sc, const Phrases& ph, float t) {
     for (float R = 315.0f; R < 900.0f; R += 34.0f, ++ring) {
         const bool japanese = (ring % 2) == 1;
         const Phrase& p = japanese ? ph.ja : ph.en;
-        const Color c = Alpha(japanese ? BACKGROUND_BLUE : ROSE_LIGHT, 0.45f);
+        const Color c = Alpha(japanese ? activePalette.background : ROSE_LIGHT, 0.45f);
         const float turn = t * 0.012f * (japanese ? -1.0f : 1.0f);   // les cercles tournent
         constexpr int ARCS = 12;
         for (int a = 0; a < ARCS; ++a) {
@@ -573,7 +583,7 @@ static void BuildScene(Scene& sc, const Phrases& ph, float bloom, float t) {
         const float bend = (SEPAL_DEG[i] < 85.0f) ? -0.55f : (SEPAL_DEG[i] > 95.0f ? 0.55f : 0.0f);
         const float len = outer * 0.55f;
         const Vector2 base = { std::cos(a) * outer * 0.60f, std::sin(a) * outer * 0.60f };
-        BuildLeaf(sc, ph.ja, base, a, len, 0.17f * len, bend, 6.0f, FLOWER_START, true);
+        BuildLeaf(sc, ph.ja, base, a, len, 0.17f * len, bend, 6.0f, FlowerStart(activeStyle), true);
     }
 
     BuildHead(sc, ph.en, bloom, t, breath);
@@ -607,8 +617,10 @@ struct FrameGeometry {
     std::vector<Vector2> tips;
 };
 
-static FrameGeometry CompileFrame(const Phrases& phrases, float time, float bloom, float elapsed) {
+static FrameGeometry CompileFrame(const Phrases& phrases, float time, float bloom, float elapsed, int theme = 2, int style = 0) {
     g_time = time;
+    activePalette = PALETTES[theme];
+    activeStyle = style;
     FrameGeometry frame;
     Scene scene;
     scene.shapes.reserve(128);
@@ -641,24 +653,26 @@ static void DrawGeometry(const FrameGeometry& frame, bool thin) {
     for (const Vector2& p : frame.tips) DrawDot(p, 1.6f, ROSE_DARK);
 }
 
-enum class Action { Pause, Replay, Open, Close, Auto };
+enum class Action { Pause, Replay, Open, Close, Auto, Theme, Style };
 struct Control { Rectangle bounds; const char* label; Action action; };
 
-static std::array<Control, 5> Controls(int width, int height, bool paused) {
+static std::array<Control, 7> Controls(int width, int height, bool paused, int theme, int style) {
     const float margin = 10.0f;
     const float gap = 6.0f;
-    const float w = std::max(40.0f, (width - 2 * margin - 4 * gap) / 5.0f);
+    const float w = std::max(28.0f, (width - 2 * margin - 6 * gap) / 7.0f);
     const float y = static_cast<float>(height) - 48.0f;
     return {{
         {{margin, y, w, 36}, paused ? "Reprendre" : "Pause", Action::Pause},
         {{margin + (w+gap), y, w, 36}, "Rejouer", Action::Replay},
         {{margin + 2*(w+gap), y, w, 36}, "Ouvrir", Action::Open},
         {{margin + 3*(w+gap), y, w, 36}, "Fermer", Action::Close},
-        {{margin + 4*(w+gap), y, w, 36}, "Auto", Action::Auto}
+        {{margin + 4*(w+gap), y, w, 36}, "Auto", Action::Auto},
+        {{margin + 5*(w+gap), y, w, 36}, theme == 0 ? "Bleue" : theme == 1 ? "Verte" : "Mixte", Action::Theme},
+        {{margin + 6*(w+gap), y, w, 36}, style == 0 ? "Suite" : style == 1 ? "Ensemble" : "Etages", Action::Style}
     }};
 }
 
-static void DrawControls(const std::array<Control, 5>& controls, bool autoBloom, int width, int height, Vector2 origin) {
+static void DrawControls(const std::array<Control, 7>& controls, bool autoBloom, int width, int height, Vector2 origin) {
     const Vector2 rawMouse = GetMousePosition();
     const Vector2 mouse = {rawMouse.x-origin.x, rawMouse.y-origin.y};
     DrawRectangle(static_cast<int>(origin.x), static_cast<int>(origin.y)+height-60, width, 60, Color{24, 13, 23, 245});
@@ -703,6 +717,8 @@ int RoseMain() {
     }
     bool autoBloom = true;
     bool paused = false;
+    int theme = 2;
+    int style = 0;
     FrameGeometry geometry;
     std::future<FrameGeometry> pending;
     SetWindowMinSize(400, 400);
@@ -714,17 +730,19 @@ int RoseMain() {
 
     while (!WindowShouldClose()) {
         const float dt = GetFrameTime();
-        bool keyPause = false, keyReplay = false, keyOpen = false, keyClose = false, keyAuto = false, keyShot = false;
+        bool keyPause = false, keyReplay = false, keyOpen = false, keyClose = false, keyAuto = false, keyShot = false, keyTheme = false, keyStyle = false;
         for (int key = GetKeyPressed(); key != 0; key = GetKeyPressed()) {
             keyPause |= key == KEY_SPACE; keyReplay |= key == KEY_R;
             keyOpen |= key == KEY_O; keyClose |= key == KEY_F;
             keyAuto |= key == KEY_A; keyShot |= key == KEY_S;
+            keyTheme |= key == KEY_C;
+            keyStyle |= key == KEY_T;
         }
         const int screenW = GetScreenWidth(), screenH = GetScreenHeight();
         const int unit = std::max(1, std::min(screenW / 16, screenH / 9));
         const int sw = 16 * unit, sh = 9 * unit;
         const Vector2 origin = {static_cast<float>((screenW-sw)/2), static_cast<float>((screenH-sh)/2)};
-        const auto controls = Controls(sw, sh, paused);
+        const auto controls = Controls(sw, sh, paused, theme, style);
         const Vector2 rawMouse = GetMousePosition();
         const Vector2 mouse = {rawMouse.x-origin.x, rawMouse.y-origin.y};
         const bool insideView = mouse.x >= 0 && mouse.x < sw && mouse.y >= 0 && mouse.y < sh;
@@ -743,11 +761,15 @@ int RoseMain() {
                     autoBloom = false; paused = false; g_time = std::max(g_time, 17.0f);
                     bloomTarget = c.action == Action::Open ? 1.0f : 0.0f; break;
                 case Action::Auto: autoBloom = true; paused = false; break;
+                case Action::Theme: theme = (theme + 1) % PALETTES.size(); break;
+                case Action::Style: keyStyle = true; break;
                 }
                 break;
             }
         }
         if (keyPause) paused = !paused;
+        if (keyTheme) { theme = (theme + 1) % PALETTES.size(); changed = true; }
+        if (keyStyle) { style = (style + 1) % 3; keyReplay = true; }
         if (keyOpen) { autoBloom = false; paused = false; g_time = std::max(g_time, 17.0f); bloomTarget = 1.0f; }
         if (keyClose) { autoBloom = false; paused = false; g_time = std::max(g_time, 17.0f); bloomTarget = 0.0f; }
         if (keyAuto) { autoBloom = true; paused = false; bloomTarget = 1.0f; }
@@ -762,7 +784,7 @@ int RoseMain() {
             constexpr float ANIMATION_SPEED = 1.35f;
             elapsed += dt * ANIMATION_SPEED;
             g_time += dt * ANIMATION_SPEED * (IsKeyDown(KEY_RIGHT) ? 5.0f : 1.0f);
-            if (autoBloom) bloom = Progress(FLOWER_START, FLOWER_OPEN_DURATION);
+            if (autoBloom) bloom = Progress(FlowerStart(style), FlowerDuration(style));
             else {
                 const float speed = dt * 0.20f * ANIMATION_SPEED;
                 if (bloom < bloomTarget) bloom = std::min(bloomTarget, bloom + speed);
@@ -799,8 +821,9 @@ int RoseMain() {
         previousPaused = paused;
         if (!pending.valid() && (!paused || compileNeeded)) {
             const float timeSnapshot = g_time, bloomSnapshot = bloom, elapsedSnapshot = elapsed;
-            pending = std::async(std::launch::async, [&phrases, timeSnapshot, bloomSnapshot, elapsedSnapshot] {
-                return CompileFrame(phrases, timeSnapshot, bloomSnapshot, elapsedSnapshot);
+            const int themeSnapshot = theme, styleSnapshot = style;
+            pending = std::async(std::launch::async, [&phrases, timeSnapshot, bloomSnapshot, elapsedSnapshot, themeSnapshot, styleSnapshot] {
+                return CompileFrame(phrases, timeSnapshot, bloomSnapshot, elapsedSnapshot, themeSnapshot, styleSnapshot);
             });
             compileNeeded = false;
         }

@@ -33,6 +33,14 @@ function phrase(glyphs) {
 const en = phrase(Array.from('I LOVE YOU', c=>({adv:latin[c][0],strokes:latin[c][1]})));
 const ja = phrase(['AI','SHI','TE','RU'].map(k=>({...japaneseGlyphs[k]})));
 const colors = {dark:'#700528', deep:'#a81148', light:'#d33b70', blue:'#177136', bright:'#43c163', backgroundBlue:'#2874cd', bg:'#100b12'};
+const palettes = [
+  {blue:'#103496', bright:'#2874cd', backgroundBlue:'#2874cd'},
+  {blue:'#177136', bright:'#43c163', backgroundBlue:'#43c163'},
+  {blue:'#177136', bright:'#43c163', backgroundBlue:'#2874cd'}
+];
+let animationStyle=0;
+const flowerStart=()=>animationStyle===1?0:FLOWER_START;
+const flowerDuration=()=>animationStyle===1?4:FLOWER_OPEN_DURATION;
 function path(points) {
   const len=[0];
   for(let i=1;i<points.length;i++) len.push(len[i-1]+Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]));
@@ -108,7 +116,7 @@ function leaf(sc,base,a0,length,halfW,bend,h,start,t,synchronized=false) {
   }
 }
 function build(sc,t) {
-  const bloom=progress(t,FLOWER_START,FLOWER_OPEN_DURATION), breath=1+.012*sin(t*1.3);
+  const bloom=progress(t,flowerStart(),flowerDuration()), breath=1+.012*sin(t*1.3);
   const poly=[];
   for(let i=0;i<=30;i++) { const s=i/30,p=stemPoint(s,t); poly.push([p[0]+17-4*s,p[1]]); }
   for(let i=30;i>=0;i--) { const s=i/30,p=stemPoint(s,t); poly.push([p[0]-17+4*s,p[1]]); }
@@ -123,7 +131,7 @@ function build(sc,t) {
   const outer=272*(.4+.6*smooth(.18,.96,bloom))*breath;
   [45,67.5,90,112.5,135].forEach((deg,i)=>{
     const a=deg*Math.PI/180, l=outer*.55;
-    leaf(sc,[cos(a)*outer*.6,sin(a)*outer*.6],a,l,.17*l,deg<85?-.55:deg>95?.55:0,6,FLOWER_START,t,true);
+    leaf(sc,[cos(a)*outer*.6,sin(a)*outer*.6],a,l,.17*l,deg<85?-.55:deg>95?.55:0,6,flowerStart(),t,true);
   });
   const counts=[10,8,7,6,5,4], tips=[272,226,184,146,110,78], sizes=[6.9,6.7,6.4,6,5.6,5.2];
   for(let r=0;r<6;r++) {
@@ -141,7 +149,7 @@ function build(sc,t) {
       const poly=[], K=16;
       for(let q=0;q<=K;q++) poly.push(edge(.5-.5*cos(Math.PI*q/K),-1));
       for(let q=K-1;q>=1;q--) poly.push(edge(.5-.5*cos(Math.PI*q/K),1));
-      const start=FLOWER_START, index=shape(sc,poly,progress(t,start,5.5)), rim=[];
+      const start=flowerStart()+(animationStyle===2?1.25*r+.09*j:0), index=shape(sc,poly,progress(t,start,5.5)), rim=[];
       for(let q=2;q<=2*K-2;q++) {
         const first=q<=K;
         rim.push(edge(.5-.5*cos(Math.PI*(first?q:2*K-q)/K),first?-.9:.9));
@@ -232,7 +240,7 @@ function drawBackground(t) {
   for(const ring of backgroundRings) {
     const opacity=progress(t,ring.start,1.5);
     if(!opacity) continue;
-    ctx.save(); ctx.rotate(t*.012*ring.direction);
+    ctx.save(); ctx.rotate(reduced.matches ? 0 : t*.012*ring.direction);
     for(const [key,batch] of ring.batches) {
       const [color,alpha]=key.split('|');
       ctx.strokeStyle=color; ctx.globalAlpha=Number(alpha)*.45*opacity; ctx.stroke(batch);
@@ -241,7 +249,7 @@ function drawBackground(t) {
   }
 }
 
-let time=0, last=0, frame=0, paused=reduced.matches, zoom=1, panX=0, panY=0;
+let time=0, last=0, frame=0, paused=false, zoom=1, panX=0, panY=0;
 let viewWidth=0, viewHeight=0, ratio=1;
 const stars=Array.from({length:110},(_,i)=>[((i+1)*.6180339)%1,((i+1)*.7548777)%1]);
 function resize() {
@@ -258,7 +266,7 @@ function render() {
   ctx.fillStyle=colors.bg; ctx.fillRect(0,0,viewWidth,viewHeight);
   ctx.fillStyle='#fff';
   stars.forEach(([x,y],i)=>{
-    ctx.globalAlpha=.6+.4*(.5+.5*sin(time*2+i*2.4));
+    ctx.globalAlpha=reduced.matches ? .7 : .6+.4*(.5+.5*sin(time*2+i*2.4));
     ctx.beginPath(); ctx.arc(x*viewWidth,y*viewHeight,i%9===0? .9:.5,0,TAU); ctx.fill();
   });
   ctx.globalAlpha=1;
@@ -291,12 +299,13 @@ function tick(timestamp) {
     if(last) time+=Math.min((timestamp-last)/1000,.25)*1.35;
     last=timestamp; render();
   }
+  if(reduced.matches && time>=20) return;
   frame=requestAnimationFrame(tick);
 }
 function schedule() {
   if(frame) cancelAnimationFrame(frame);
   frame=0; last=0;
-  if(!paused) frame=requestAnimationFrame(tick);
+  if(!paused && !(reduced.matches && time>=20)) frame=requestAnimationFrame(tick);
 }
 function replay() {
   time=0; paused=false; zoom=1; panX=0; panY=0;
@@ -307,6 +316,7 @@ document.querySelector('#replay').addEventListener('click',replay);
 const pauseButton=document.querySelector('#pause');
 function togglePause() {
   paused=!paused;
+  if(!paused && reduced.matches && time>=20) time=0;
   pauseButton.textContent=paused?'Reprendre':'Pause';
   schedule();
 }
@@ -328,17 +338,25 @@ canvas.addEventListener('wheel',e=>{
   if(paused) render();
 },{passive:false});
 window.addEventListener('keydown',e=>{
-  if(e.target instanceof HTMLElement && ['BUTTON','A','INPUT'].includes(e.target.tagName)) return;
+  if(e.target instanceof HTMLElement && ['BUTTON','A','INPUT','SELECT'].includes(e.target.tagName)) return;
   if(e.code==='Space') { e.preventDefault(); togglePause(); }
   if(e.key.toLowerCase()==='r') replay();
 });
 reduced.addEventListener('change',()=>{
-  paused=reduced.matches;
-  if(paused) time=20;
-  pauseButton.textContent=paused?'Reprendre':'Pause';
   render();
   schedule();
 });
-if(paused) { time=20; pauseButton.textContent='Reprendre'; }
+document.querySelector('#palette').addEventListener('change',e=>{
+  Object.assign(colors,palettes[Number(e.target.value)] || palettes[2]);
+  backgroundRings.length=0;
+  render();
+});
+document.querySelector('#style').addEventListener('change',e=>{
+  animationStyle=Number(e.target.value);
+  replay();
+});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden) schedule();
+});
 window.addEventListener('resize',resize);
 resize(); schedule();

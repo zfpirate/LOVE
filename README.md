@@ -66,6 +66,8 @@ Cette configuration récupère les sources de raylib 6.2 à la première compila
 
 ### Commandes de la version native
 
+- `C` : changer les couleurs entre bleu, vert et vert/bleu
+- `T` : changer le style entre progressif, ensemble et par couches
 - `SPACE` : pause/reprise de l'ouverture de la rose
 - `R` : recommencer l'animation
 - `+` / `-` : zoomer / dézoomer, en gardant la plante dans le cadre
